@@ -1,5 +1,5 @@
 """Importing this package registers every table on `Base.metadata`."""
 
-from app.models import identity, system
+from app.models import admin, identity, system
 
-__all__ = ["identity", "system"]
+__all__ = ["admin", "identity", "system"]
