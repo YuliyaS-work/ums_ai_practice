@@ -11,12 +11,16 @@ REDACTED_KEYS = frozenset(
     {
         "authorization",
         "birth_date",
+        "client_ip",
         "code",
         "display_name",
         "email",
         "emergency_contact_name",
         "first_name",
         "identifier",
+        "ip",
+        "ip_hash",
+        "jwt",
         "last_name",
         "notes",
         "password",
@@ -25,6 +29,8 @@ REDACTED_KEYS = frozenset(
         "share_code",
         "token",
         "token_hash",
+        "user_agent",
+        "user_agent_hash",
         "username",
     }
 )

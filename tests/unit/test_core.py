@@ -100,3 +100,10 @@ def test_redact_masks_every_sensitive_field_name(key: str) -> None:
 def test_redact_keeps_fields_that_only_mention_a_credential() -> None:
     event = {"token_amount": 5, "setup_token_id": "1", "is_email_verified": True}
     assert redact(None, "info", dict(event)) == event
+
+
+@pytest.mark.parametrize(
+    "key", ["ip", "client_ip", "ip_hash", "user_agent", "user_agent_hash", "jwt"]
+)
+def test_redact_masks_client_details(key: str) -> None:
+    assert redact(None, "info", {key: "value"}) == {key: "[redacted]"}

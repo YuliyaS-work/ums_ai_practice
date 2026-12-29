@@ -186,12 +186,15 @@ runs at 15. Releasing the seat alone would let a customer pay for a seat already
 | Scope | Tenant comes from |
 |:---|:---|
 | `TrainerScope` | Token |
-| `CoachScope` | Token, plus confirmed assignments for player data |
+| `CoachScope` | Token, plus confirmed assignments for player data. Needs an active association with an active trainer |
 | `PlayerScope` | `?trainer_id=` as a *selector*, verified against active `trainer_player_links` on each request |
 | `SuperAdminScope` | Explicit per route; carries no tenant |
 
 - Player tokens carry no `trainer_id` claim, because a player may have many trainers. For a child the
   selector is verified against that one player profile.
+- A coach whose trainer's account is not active has no tenant: `CoachScope` answers `404`, as
+  `PlayerScope` does, and `GET /me` returns a null `trainer_id`. The coach can still sign in, and the
+  association is unchanged, so access returns when the trainer is reactivated.
 - User status and impersonation-session validity are read from PostgreSQL on each request in one
   query, so deactivation takes effect immediately.
 - Tenant-scoped repositories require `trainer_id` and offer no bare `get(id)`.
@@ -253,6 +256,8 @@ PostgreSQL 16 nor Python 3.12 provides a generator, so Phase 0 adds `uuid-utils`
 - [x] **Authorization:** role dependency at the route, ownership in the service, `404` across tenants.
 - [x] **Input validation:** Pydantic with `extra="forbid"`; whitelisted type map for dynamic forms.
 - [x] **Rate limiting:** Redis. If Redis is down, login and public writes fail closed; the rest fail open.
+      `POST /auth/refresh` is the exception and fails open: failing closed would end every session
+      during a Redis outage, and the endpoint needs an unguessable single-use token.
 - [x] **Audit:** written in the same transaction as the change.
 - [x] **Append-only tables:** separate `migrator`, `app`, and `retention` database roles, plus triggers
       on `audit_log` and `token_ledger`.
@@ -376,7 +381,10 @@ Identity lock order, taken before the baseline order:
   two parallel requests could each see the other admin as remaining.
 - Exception: the static ShareLink counter is updated **last**, to hold its hot row briefly.
 - Refresh token reuse: the service commits the revocation and audit row, then raises the error. Raising
-  inside the unit of work would roll the revocation back.
+  inside the unit of work would roll the revocation back. Only a replay that revokes something is
+  audited.
+- Login locks the user row and refuses if `password_hash` changed after it was verified. A password
+  change must update that row before it revokes sessions, in one transaction.
 
 **Registries**, following baseline section 3. Identity owns both, so it never imports a later epic:
 
@@ -416,6 +424,10 @@ Each library is imported only by its wrapper, enforced by `import-linter`.
 #### 5. Security
 
 - [x] **Login limits** apply to the submitted identifier, email or username, and to the IP.
+- [x] **Client hashes** (IP, user agent) use a key derived from the JWT secret, never the secret
+      itself, which would let a stored hash serve as a token signature.
+- [x] **Hash cost changes:** login rehashes a password stored with other settings. Accounts that have
+      not signed in since a change differ in login timing, so tune the cost before real accounts exist.
 - [x] **Registration limit** is a setting, not a constant, because its value is still open.
 - [x] **Erasure hash:** HMAC with its own secret, separate from the JWT key. Changing or losing the
       secret makes earlier hashes unmatchable, so it is not rotated with other keys.

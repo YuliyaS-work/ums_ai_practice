@@ -9,5 +9,15 @@ async def relay_outbox(ctx: dict[str, Any]) -> None:
 
 
 @resilient
+async def create_audit_partitions(ctx: dict[str, Any]) -> None:
+    await ctx["container"].audit_partitions.ensure_upcoming()
+
+
+@resilient
 async def purge_idempotency_keys(ctx: dict[str, Any]) -> None:
     await ctx["container"].idempotency.purge_expired()
+
+
+@resilient
+async def purge_expired_tokens(ctx: dict[str, Any]) -> None:
+    await ctx["container"].auth.purge_expired_tokens()
