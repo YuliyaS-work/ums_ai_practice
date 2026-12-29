@@ -1,4 +1,5 @@
 import asyncio
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -8,7 +9,13 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
 
-PASSWORD = "correct-horse-battery-staple"
+
+def new_password() -> str:
+    """Random on every call, so no credential is ever written into the repository."""
+    return secrets.token_urlsafe(24)
+
+
+PASSWORD = new_password()
 
 
 class FakeClock:

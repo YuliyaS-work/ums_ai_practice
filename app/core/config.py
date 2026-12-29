@@ -1,7 +1,9 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 class Settings(BaseSettings):
@@ -25,6 +27,22 @@ class Settings(BaseSettings):
     login_limit_per_ip: str = "10/minute"
     login_limit_per_identifier: str = "5/minute"
     default_limit: str = "300/minute"
+
+    # Where emailed links point. The client application serves those pages.
+    app_base_url: str = "http://localhost:3000"
+    email_from: str = "no-reply@ums.localhost"
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_starttls: bool = False
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def encrypted_mail_unless_local(self) -> "Settings":
+        """Emails carry one-time links, which must not cross a network in clear text."""
+        if self.smtp_host not in LOCAL_HOSTS and not self.smtp_starttls:
+            raise ValueError("UMS_SMTP_STARTTLS must be true for a remote SMTP server")
+        return self
 
 
 @lru_cache
