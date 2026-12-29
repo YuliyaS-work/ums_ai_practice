@@ -1,0 +1,11 @@
+"""Defaults match compose.yaml. Unit tests need no services; the other tiers do."""
+
+import os
+
+os.environ.setdefault("UMS_JWT_SECRET", "test-secret-test-secret-test-secret-123")
+os.environ.setdefault("UMS_DATABASE_URL", "postgresql+asyncpg://app:app@localhost:5433/ums_test")
+os.environ.setdefault(
+    "UMS_MIGRATION_DATABASE_URL",
+    "postgresql+asyncpg://migrator:migrator@localhost:5433/ums_test",
+)
+os.environ.setdefault("UMS_REDIS_URL", "redis://localhost:6379/1")
