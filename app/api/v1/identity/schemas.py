@@ -71,6 +71,11 @@ class PasswordResetConfirm(RequestModel):
     new_password: SuppliedPassword
 
 
+class PasswordChangeRequest(RequestModel):
+    current_password: SuppliedPassword
+    new_password: SuppliedPassword
+
+
 class TokenPair(ResponseModel):
     access_token: str
     refresh_token: str

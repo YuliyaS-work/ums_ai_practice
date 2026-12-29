@@ -8,6 +8,7 @@ from app.api.v1.identity.schemas import (
     AuthResponse,
     LoginRequest,
     MeResponse,
+    PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
     RefreshRequest,
@@ -53,6 +54,18 @@ async def limit_token_use(container: ContainerDep, client: ClientDep) -> None:
         client.ip or "unknown",
         fail_closed=True,
     )
+
+
+_password_changer = require(*ANYONE, allow_password_change=True)
+
+
+async def limit_password_change(
+    principal: Annotated[Principal, Depends(_password_changer)], container: ContainerDep
+) -> Principal:
+    await container.limiter.check(
+        container.settings.password_change_limit, "password-change", str(principal.user_id)
+    )
+    return principal
 
 
 @router.post(
@@ -124,4 +137,26 @@ async def confirm_password_reset(
 ) -> None:
     await container.recovery.confirm_password_reset(
         payload.token, payload.new_password.get_secret_value(), client
+    )
+
+
+@router.post(
+    "/password-change",
+    response_model=TokenPair,
+    summary="Change the password and end the other sessions",
+    responses=error_responses(401, 422, 429),
+)
+async def change_password(
+    payload: PasswordChangeRequest,
+    container: ContainerDep,
+    client: ClientDep,
+    principal: Annotated[Principal, Depends(limit_password_change)],
+) -> TokenPair:
+    return TokenPair.model_validate(
+        await container.auth.change_password(
+            principal.user_id,
+            payload.current_password.get_secret_value(),
+            payload.new_password.get_secret_value(),
+            client,
+        )
     )

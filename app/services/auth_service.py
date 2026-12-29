@@ -4,7 +4,7 @@ from uuid import UUID
 
 from app.core.clock import Clock
 from app.core.enums import UserStatus
-from app.core.errors import NotAuthenticatedError
+from app.core.errors import NotAuthenticatedError, UnprocessableError
 from app.core.ids import new_id
 from app.core.security import AccessClaims, Passwords, TokenCodec
 from app.db.unit_of_work import Database
@@ -12,6 +12,7 @@ from app.models.admin import AuditAction
 from app.models.identity import RefreshToken
 from app.repositories.identity_repo import IdentityRepository, Principal
 from app.services.audit_service import AuditService
+from app.services.credentials import password_inputs, replace_password
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,10 @@ class LoginResult:
 
 def _invalid_credentials() -> NotAuthenticatedError:
     return NotAuthenticatedError("INVALID_CREDENTIALS", "Invalid credentials")
+
+
+def _wrong_current_password() -> UnprocessableError:
+    return UnprocessableError("INVALID_CURRENT_PASSWORD", "Current password is wrong")
 
 
 def _invalid_refresh() -> NotAuthenticatedError:
@@ -139,6 +144,43 @@ class AuthService:
             if row is not None and row.user_id == user_id:
                 await repo.lock_family(row.family_id)
                 await repo.revoke_family(row.family_id, self._clock.now())
+
+    async def change_password(
+        self, user_id: UUID, current_password: str, new_password: str, client: ClientInfo
+    ) -> IssuedTokens:
+        """Ends every session, then starts one for the caller."""
+        async with self._db.transaction() as session:
+            repo = IdentityRepository(session)
+            user = await repo.get_user(user_id)
+            profile = await repo.get_profile(user_id)
+        if user is None or profile is None:
+            raise NotAuthenticatedError()
+        # Outside the transaction: hashing must not hold a database connection.
+        if not await self._passwords.verify(user.password_hash, current_password):
+            raise _wrong_current_password()
+        if new_password == current_password:
+            raise UnprocessableError("PASSWORD_UNCHANGED", "Choose a different password")
+        await self._passwords.validate_new(new_password, password_inputs(user, profile))
+        new_hash = await self._passwords.hash(new_password)
+
+        async with self._db.transaction() as session:
+            repo = IdentityRepository(session)
+            current = await repo.lock_user(user_id)
+            principal = await repo.get_principal(user_id)
+            if current is None or principal is None or principal.status is not UserStatus.ACTIVE:
+                raise NotAuthenticatedError()
+            if current.password_hash != user.password_hash:  # changed since it was verified
+                raise _wrong_current_password()
+            await replace_password(repo, current, new_hash, self._clock.now())
+            await self._audit.record(
+                action=AuditAction.USER_UPDATED,
+                actor_user_id=user_id,
+                subject_type="user",
+                subject_id=user_id,
+                details={"changed": ["password"], "via": "password_change"},
+                ip_hash=self._tokens.pseudonymise(client.ip),
+            )
+            return self._issue(repo, principal, new_id(), client)
 
     async def authenticate(self, access_token: str) -> Principal:
         claims = self._tokens.decode_access(access_token)
