@@ -15,6 +15,7 @@ from app.db.unit_of_work import Database
 from app.integrations.arq_queue import ArqJobQueue
 from app.services.audit_partitions import AuditPartitions
 from app.services.audit_service import AuditService
+from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
 from app.services.outbox_relay import OutboxRelay
 
@@ -29,6 +30,7 @@ class Container:
     limiter: RateLimiter
     passwords: Passwords
     audit: AuditService
+    feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
     audit_partitions: AuditPartitions
@@ -64,6 +66,7 @@ def build_container(settings: Settings, clock: Clock | None = None) -> Container
         limiter=RateLimiter(settings.redis_url, timeout_seconds=settings.redis_timeout_seconds),
         passwords=Passwords(settings.password_hash_workers, settings.password_time_cost),
         audit=AuditService(db),
+        feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),
         audit_partitions=AuditPartitions(db, clock),
