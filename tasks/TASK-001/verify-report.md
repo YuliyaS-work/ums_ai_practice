@@ -1,33 +1,34 @@
-## Verification Report: TASK-001 plan task 15 (create-super-admin command)
+## Verification Report: TASK-001 plan task 16 (tenant scopes), end of tasks 9-16
 
 **Tier:** Standard (pre-commit)
 **Date:** 2026-12-29
-**Branch:** feature/task-001-identity (task 15 changes not yet committed)
+**Branch:** feature/task-001-identity (task 16 changes not yet committed)
 **Environment:** Windows, `UMS_REDIS_URL` unset (test default, Redis on port 6380), `PYTHONUTF8=1`
 
 | # | Check | Status | Details |
 |---|-------|--------|---------|
-| 1 | Uncommitted changes | PENDING COMMIT (expected) | New `app/cli.py`, `tests/e2e/test_cli.py`; this report |
+| 1 | Uncommitted changes | PENDING COMMIT (expected) | `app/api/deps.py`, `tests/unit/test_route_access.py`, new `tests/e2e/test_scopes.py`; this report |
 | 2 | File naming | PASS | `tasks/` and `specs/` files are prefixed (or README.md, MANIFEST.md) |
 | 3 | Context Summary | PASS | Given in chat |
-| 4 | Tests | PASS | 197 passed |
+| 4 | Tests | PASS | 203 passed |
 | 5 | `ruff check .` | PASS | All checks passed |
-| 6 | `ruff format --check .` | PASS | 102 files already formatted |
-| 7 | `mypy .` and `mypy app tests scripts` | PASS | No issues in 97 source files |
-| 8 | New code has test coverage | PASS | Total 98%; `app/cli.py` 96% (one line missed) |
-| 9 | OWASP Top 10 | PASS | Manual review: password comes from the environment or a hidden prompt, never an argument; password policy applies; no endpoint reaches the command; the creation is audited; SQL parameters are hidden from error text. `pip-audit` found no known vulnerabilities |
+| 6 | `ruff format --check .` | PASS | 103 files already formatted |
+| 7 | `mypy .` and `mypy app tests scripts` | PASS | No issues in 98 source files |
+| 8 | Coverage (`--cov-fail-under=85`) | PASS | Total 98.53% |
+| 9 | OWASP Top 10 | PASS | Manual review of the diff: the client's `trainer_id` only selects a tenant, an active link to an active trainer decides, and refusals are 404 |
 | 10 | Code review / self-review | PASS | Self-review. No second-party review was run in this verification |
 | - | `lint-imports` (CI step) | PASS | 5 kept, 0 broken |
-| - | Match with the plan | PASS | Both files listed for task 15 are present. Additions over the plan: input check on email and names, extra tests |
-| - | Secret pattern search in new files | PASS | No credentials or key material. This is a text search, not a GitGuardian scan |
-| - | TODO/FIXME/HACK in new files | PASS | None |
+| - | `pip-audit` | PASS | No known vulnerabilities |
+| - | Match with the plan | PASS | The three files listed for task 16 are changed |
+| - | Secret-like literals, not yet on `origin/main` (commits and uncommitted files) | PASS | Matches are test fixtures or identifier names; no credential found |
+| - | TODO/FIXME/HACK in changed files | PASS | None |
 
 **Result:** PASS (no blocking issues).
 
 ### Notes (not blocking)
-- The password prompt does not ask for confirmation, so a typing mistake creates an account with an unknown password, and the same email cannot be used again.
-- Only `AppError` is turned into a short message. An unreachable database or bad settings end in a traceback.
+- The secret check is a pattern search over added lines, excluding `.env*` files. No secret scanner is installed here, so this is not a GitGuardian result.
+- Code already on `origin/main` (Phase 0) contains local-development and test credential literals: `compose.yaml`, the default database URL in `app/core/config.py`, and test files. They are in public history; they must never be reused outside local development.
+- The local `main` branch is behind `origin/main`, so `main..HEAD` also lists the already merged Phase 0 commits.
 
 ### Not verified
-- GitHub Actions and GitGuardian have not run on this change.
-- The interactive password prompt was not exercised in a real terminal.
+- GitHub Actions and GitGuardian have not run on this branch.

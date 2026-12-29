@@ -7,14 +7,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, cast
+from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.bootstrap import Container
 from app.core.enums import Role
-from app.core.errors import NotAuthenticatedError, PermissionDeniedError
-from app.repositories.identity_repo import Principal
+from app.core.errors import NotAuthenticatedError, NotFoundError, PermissionDeniedError
+from app.repositories.identity_repo import IdentityRepository, Principal
 from app.services.auth_service import ClientInfo
 
 _bearer = HTTPBearer(auto_error=False)
@@ -94,3 +95,75 @@ def require(
 
     authorize.__access__ = AccessRule(frozenset(callers))  # type: ignore[attr-defined]
     return authorize
+
+
+@dataclass(frozen=True)
+class SuperAdminScope:
+    """No tenant. Declared per route; there is no global bypass."""
+
+    admin_id: UUID
+
+
+@dataclass(frozen=True)
+class TrainerScope:
+    trainer_id: UUID
+
+
+@dataclass(frozen=True)
+class CoachScope:
+    trainer_id: UUID
+    coach_user_id: UUID
+
+
+@dataclass(frozen=True)
+class PlayerScope:
+    trainer_id: UUID
+    user_id: UUID
+    player_profile_ids: tuple[UUID, ...]
+
+
+async def super_admin_scope(
+    principal: Annotated[Principal, Depends(require(Caller.SUPER_ADMIN))],
+) -> SuperAdminScope:
+    return SuperAdminScope(principal.user_id)
+
+
+async def trainer_scope(
+    principal: Annotated[Principal, Depends(require(Caller.TRAINER))],
+) -> TrainerScope:
+    if principal.trainer_id is None:
+        raise NotFoundError()
+    return TrainerScope(principal.trainer_id)
+
+
+async def coach_scope(
+    principal: Annotated[Principal, Depends(require(Caller.COACH))],
+) -> CoachScope:
+    # Read from the database, so a deactivated coach loses access before the token expires.
+    if principal.trainer_id is None:
+        raise NotFoundError()
+    return CoachScope(principal.trainer_id, principal.user_id)
+
+
+def player_scope(*callers: Caller) -> Callable[..., Awaitable[PlayerScope]]:
+    """`?trainer_id=` only selects a tenant. An active link decides whether it is allowed."""
+
+    async def resolve(
+        container: ContainerDep,
+        principal: Annotated[Principal, Depends(require(*callers))],
+        trainer_id: Annotated[UUID, Query()],
+    ) -> PlayerScope:
+        async with container.db.transaction() as session:
+            profile_ids = await IdentityRepository(session).linked_profile_ids(
+                trainer_id, principal.user_id, is_child=principal.is_child
+            )
+        if not profile_ids:
+            raise NotFoundError()
+        return PlayerScope(trainer_id, principal.user_id, tuple(profile_ids))
+
+    return resolve
+
+
+SuperAdminScopeDep = Annotated[SuperAdminScope, Depends(super_admin_scope)]
+TrainerScopeDep = Annotated[TrainerScope, Depends(trainer_scope)]
+CoachScopeDep = Annotated[CoachScope, Depends(coach_scope)]

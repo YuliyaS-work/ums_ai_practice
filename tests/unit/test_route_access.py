@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
-from app.api.deps import AccessRule, Caller
+from app.api.deps import AccessRule, Caller, trainer_scope
 from app.main import api_router
 
 
@@ -46,3 +46,9 @@ def test_admin_routes_are_super_admin_only_and_nothing_else_is() -> None:
     for route in routes():
         only_admin = rules(route)[0].callers == {Caller.SUPER_ADMIN}
         assert only_admin == str(route.path).startswith("/api/v1/admin"), route.path
+
+
+def test_trainer_routes_take_their_tenant_from_the_trainer_scope() -> None:
+    for route in routes():
+        if str(route.path).startswith("/api/v1/trainer"):
+            assert any(node.call is trainer_scope for node in walk(route.dependant)), route.path
