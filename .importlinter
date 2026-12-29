@@ -1,0 +1,73 @@
+[importlinter]
+root_package = app
+include_external_packages = True
+
+[importlinter:contract:layers]
+name = api and jobs call services, services call repositories, repositories use models
+type = layers
+layers =
+    app.api | app.jobs
+    app.services
+    app.repositories
+    app.models
+
+[importlinter:contract:services-framework]
+name = services stay free of the web framework and of adapters
+type = forbidden
+source_modules =
+    app.services
+    app.repositories
+    app.models
+forbidden_modules =
+    fastapi
+    starlette
+    app.api
+    app.integrations
+allow_indirect_imports = True
+
+[importlinter:contract:limits]
+name = only core.rate_limit imports limits
+type = forbidden
+source_modules =
+    app.api
+    app.services
+    app.repositories
+    app.models
+    app.jobs
+    app.integrations
+    app.db
+forbidden_modules =
+    limits
+allow_indirect_imports = True
+
+[importlinter:contract:password-and-token-libraries]
+name = only core.security imports argon2, zxcvbn, jwt
+type = forbidden
+source_modules =
+    app.api
+    app.services
+    app.repositories
+    app.models
+    app.jobs
+    app.integrations
+    app.db
+forbidden_modules =
+    zxcvbn
+    argon2
+    jwt
+allow_indirect_imports = True
+
+[importlinter:contract:uuid]
+name = only core.ids imports uuid_utils
+type = forbidden
+source_modules =
+    app.api
+    app.services
+    app.repositories
+    app.models
+    app.jobs
+    app.integrations
+    app.db
+forbidden_modules =
+    uuid_utils
+allow_indirect_imports = True
