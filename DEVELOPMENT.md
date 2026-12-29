@@ -19,6 +19,7 @@ uv run arq app.worker.DefaultWorker    # maintenance crons
 ```
 
 PowerShell: set variables with `$env:UMS_JWT_SECRET = "..."`.
+On a Windows console that is not UTF-8, `lint-imports` needs `PYTHONUTF8=1`.
 
 ## Checks
 

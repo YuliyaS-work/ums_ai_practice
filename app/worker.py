@@ -1,0 +1,53 @@
+"""`uv run arq app.worker.CriticalWorker` and `uv run arq app.worker.DefaultWorker`."""
+
+import logging
+from typing import Any, ClassVar
+
+from arq import cron
+from arq.connections import RedisSettings
+
+from app.bootstrap import build_container
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+from app.db.outbox import QueueName
+from app.integrations.arq_queue import queue_key
+from app.jobs import maintenance
+from app.jobs.retry import MAX_TRIES
+
+
+async def startup(ctx: dict[str, Any]) -> None:
+    configure_logging()
+    logging.getLogger("arq").propagate = False  # ARQ has its own handler
+    ctx["container"] = build_container(get_settings())
+
+
+async def shutdown(ctx: dict[str, Any]) -> None:
+    await ctx["container"].aclose()
+
+
+# ARQ reads only a settings class's own attributes, so a shared base class would be ignored.
+REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
+
+
+class CriticalWorker:
+    queue_name = queue_key(QueueName.CRITICAL)
+    redis_settings = REDIS_SETTINGS
+    on_startup = startup
+    on_shutdown = shutdown
+    max_tries = MAX_TRIES
+    functions: ClassVar[list[Any]] = []
+    cron_jobs: ClassVar[list[Any]] = [
+        cron(maintenance.relay_outbox, second=set(range(0, 60, 2))),
+    ]
+
+
+class DefaultWorker:
+    queue_name = queue_key(QueueName.DEFAULT)
+    redis_settings = REDIS_SETTINGS
+    on_startup = startup
+    on_shutdown = shutdown
+    max_tries = MAX_TRIES
+    functions: ClassVar[list[Any]] = []
+    cron_jobs: ClassVar[list[Any]] = [
+        cron(maintenance.purge_idempotency_keys, minute=15),
+    ]
