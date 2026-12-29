@@ -1,0 +1,42 @@
+"""Guards tenancy: every route states who may call it (architecture section 6)."""
+
+from collections.abc import Iterator
+
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
+
+from app.api.deps import AccessRule
+from app.main import api_router
+
+
+def walk(dependant: Dependant) -> Iterator[Dependant]:
+    for child in dependant.dependencies:
+        yield child
+        yield from walk(child)
+
+
+def routes() -> list[RouteContext]:
+    # Included routers are not flattened into `.routes`, so walk the effective route contexts.
+    return [
+        context
+        for context in iter_route_contexts(api_router().routes)
+        if isinstance(context.original_route, APIRoute)
+    ]
+
+
+def rules(route: RouteContext) -> list[AccessRule]:
+    return [
+        rule
+        for node in walk(route.dependant)
+        if (rule := getattr(node.call, "__access__", None)) is not None
+    ]
+
+
+def test_every_route_is_enumerated() -> None:
+    paths = {route.path for route in routes()}
+    assert {"/api/v1/health"} <= paths
+
+
+def test_every_route_declares_exactly_one_access_rule() -> None:
+    wrong = [route.path for route in routes() if len(rules(route)) != 1]
+    assert wrong == []

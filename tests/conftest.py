@@ -10,4 +10,4 @@ os.environ.setdefault(
 )
 os.environ.setdefault("UMS_REDIS_URL", "redis://localhost:6379/1")
 
-pytest_plugins = ["tests.fixtures_db"]
+pytest_plugins = ["tests.fixtures_db", "tests.fixtures_app"]
