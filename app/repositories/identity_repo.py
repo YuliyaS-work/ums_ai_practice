@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -6,7 +7,7 @@ from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.core.enums import LinkStatus, Role, UserStatus
+from app.core.enums import LinkStatus, OneTimeTokenKind, Role, UserStatus
 from app.models.identity import (
     CoachProfile,
     OneTimeToken,
@@ -168,6 +169,49 @@ class IdentityRepository:
             .returning(RefreshToken.id)
         )
         return len(revoked.all())
+
+    async def revoke_user_sessions(self, user_id: UUID, at: datetime) -> None:
+        """Takes each family lock first, so a rotation in flight cannot leave a live token."""
+        families = await self._s.scalars(
+            select(RefreshToken.family_id)
+            .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+            .distinct()
+            .order_by(RefreshToken.family_id)  # one order for all callers: no deadlock
+        )
+        for family_id in families.all():
+            await self.lock_family(family_id)
+        await self._s.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=at)
+        )
+
+    async def get_one_time_token(self, token_hash: str) -> OneTimeToken | None:
+        return await self._s.scalar(
+            select(OneTimeToken).where(OneTimeToken.token_hash == token_hash)
+        )
+
+    async def lock_one_time_token(self, token_hash: str) -> OneTimeToken | None:
+        """Reads the row again, even if this session has seen it before."""
+        return await self._s.scalar(
+            select(OneTimeToken)
+            .where(OneTimeToken.token_hash == token_hash)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    async def consume_one_time_tokens(
+        self, user_id: UUID, kinds: Collection[OneTimeTokenKind], at: datetime
+    ) -> None:
+        await self._s.execute(
+            update(OneTimeToken)
+            .where(
+                OneTimeToken.user_id == user_id,
+                OneTimeToken.kind.in_([kind.value for kind in kinds]),
+                OneTimeToken.consumed_at.is_(None),
+            )
+            .values(consumed_at=at)
+        )
 
     async def purge_tokens(self, expired_before: datetime) -> None:
         await self._s.execute(delete(RefreshToken).where(RefreshToken.expires_at < expired_before))

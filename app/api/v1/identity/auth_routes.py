@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app.api.deps import ANYONE, ClientDep, ContainerDep, public, require
 from app.api.errors import error_responses
@@ -8,6 +8,8 @@ from app.api.v1.identity.schemas import (
     AuthResponse,
     LoginRequest,
     MeResponse,
+    PasswordResetConfirm,
+    PasswordResetRequest,
     RefreshRequest,
     TokenPair,
 )
@@ -25,6 +27,30 @@ async def limit_login(payload: LoginRequest, container: ContainerDep, client: Cl
         settings.login_limit_per_identifier,
         "login-id",
         payload.identifier.lower(),
+        fail_closed=True,
+    )
+
+
+async def limit_reset_request(
+    payload: PasswordResetRequest, container: ContainerDep, client: ClientDep
+) -> None:
+    settings = container.settings
+    await container.limiter.check(
+        settings.reset_limit_per_ip, "reset-ip", client.ip or "unknown", fail_closed=True
+    )
+    await container.limiter.check(
+        settings.reset_limit_per_identifier,
+        "reset-id",
+        payload.identifier.lower(),
+        fail_closed=True,
+    )
+
+
+async def limit_token_use(container: ContainerDep, client: ClientDep) -> None:
+    await container.limiter.check(
+        container.settings.token_use_limit_per_ip,
+        "one-time-token-ip",
+        client.ip or "unknown",
         fail_closed=True,
     )
 
@@ -69,3 +95,33 @@ async def logout(
     principal: Annotated[Principal, Depends(require(*ANYONE, allow_password_change=True))],
 ) -> None:
     await container.auth.logout(principal.user_id, payload.refresh_token)
+
+
+@router.post(
+    "/password-reset/request",
+    status_code=202,
+    response_class=Response,  # no body at all, not `null`
+    summary="Email a password reset link, if the account has one to send to",
+    responses=error_responses(422, 429, 503),
+    dependencies=[Depends(public(limited=False)), Depends(limit_reset_request)],
+)
+async def request_password_reset(
+    payload: PasswordResetRequest, container: ContainerDep
+) -> Response:
+    await container.recovery.request_password_reset(payload.identifier)
+    return Response(status_code=202)
+
+
+@router.post(
+    "/password-reset/confirm",
+    status_code=204,
+    summary="Set a new password with a reset or trainer setup link",
+    responses=error_responses(422, 429, 503),
+    dependencies=[Depends(public(limited=False)), Depends(limit_token_use)],
+)
+async def confirm_password_reset(
+    payload: PasswordResetConfirm, container: ContainerDep, client: ClientDep
+) -> None:
+    await container.recovery.confirm_password_reset(
+        payload.token, payload.new_password.get_secret_value(), client
+    )

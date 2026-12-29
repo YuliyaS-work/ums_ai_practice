@@ -58,6 +58,19 @@ class TrainerProvisionResponse(ResponseModel):
     status: UserStatus
 
 
+# Opaque: only its hash is ever looked up.
+OneTimeTokenValue = Annotated[str, Field(min_length=20, max_length=200)]
+
+
+class PasswordResetRequest(RequestModel):
+    identifier: str = Field(min_length=3, max_length=254, description="Email or username")
+
+
+class PasswordResetConfirm(RequestModel):
+    token: OneTimeTokenValue
+    new_password: SuppliedPassword
+
+
 class TokenPair(ResponseModel):
     access_token: str
     refresh_token: str

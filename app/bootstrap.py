@@ -22,6 +22,7 @@ from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
 from app.services.outbox_relay import OutboxRelay
 from app.services.ports.email_sender import EmailSender
+from app.services.recovery_service import RecoveryService
 from app.services.user_service import UserService
 
 
@@ -38,6 +39,7 @@ class Container:
     auth: AuthService
     users: UserService
     mail: AccountMail
+    recovery: RecoveryService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -98,6 +100,7 @@ def build_container(
         mail=AccountMail(
             db, tokens, email_sender or _smtp_sender(settings), clock, settings.app_base_url
         ),
+        recovery=RecoveryService(db, passwords, tokens, audit, clock),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),

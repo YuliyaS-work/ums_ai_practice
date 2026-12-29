@@ -26,6 +26,9 @@ class Settings(BaseSettings):
 
     login_limit_per_ip: str = "10/minute"
     login_limit_per_identifier: str = "5/minute"
+    reset_limit_per_ip: str = "10/minute"
+    reset_limit_per_identifier: str = "5/hour"
+    token_use_limit_per_ip: str = "10/minute"  # noqa: S105
     default_limit: str = "300/minute"
 
     # Where emailed links point. The client application serves those pages.
