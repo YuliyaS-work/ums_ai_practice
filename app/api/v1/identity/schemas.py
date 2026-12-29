@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 
 from app.core.enums import Role, UserStatus
 
@@ -33,6 +33,29 @@ class LoginRequest(RequestModel):
 
 class RefreshRequest(RequestModel):
     refresh_token: str = Field(min_length=20, max_length=200)
+
+
+Email = Annotated[EmailStr, Field(max_length=254)]
+Name = Annotated[str, Field(min_length=1, max_length=100)]
+Phone = Annotated[str, Field(pattern=r"^\+[1-9]\d{6,14}$")]
+Slug = Annotated[str, Field(min_length=3, max_length=63, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]
+
+
+class TrainerProvisionRequest(RequestModel):
+    email: Email
+    first_name: Name
+    last_name: Name
+    phone: Phone | None = None
+    business_name: str = Field(min_length=1, max_length=200)
+    slug: Slug
+
+
+class TrainerProvisionResponse(ResponseModel):
+    id: UUID
+    email: str  # plain str on output, as in MeResponse
+    business_name: str
+    slug: str
+    status: UserStatus
 
 
 class TokenPair(ResponseModel):
