@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
-from app.api.deps import AccessRule
+from app.api.deps import AccessRule, Caller
 from app.main import api_router
 
 
@@ -34,9 +34,15 @@ def rules(route: RouteContext) -> list[AccessRule]:
 
 def test_every_route_is_enumerated() -> None:
     paths = {route.path for route in routes()}
-    assert {"/api/v1/health"} <= paths
+    assert {"/api/v1/health", "/api/v1/auth/login", "/api/v1/me"} <= paths
 
 
 def test_every_route_declares_exactly_one_access_rule() -> None:
     wrong = [route.path for route in routes() if len(rules(route)) != 1]
     assert wrong == []
+
+
+def test_admin_routes_are_super_admin_only_and_nothing_else_is() -> None:
+    for route in routes():
+        only_admin = rules(route)[0].callers == {Caller.SUPER_ADMIN}
+        assert only_admin == str(route.path).startswith("/api/v1/admin"), route.path

@@ -6,6 +6,7 @@ from fastapi import APIRouter, FastAPI
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.v1 import health
+from app.api.v1.identity import auth_routes, me_routes
 from app.bootstrap import build_container
 from app.core.clock import Clock
 from app.core.config import Settings, get_settings
@@ -15,6 +16,8 @@ from app.core.logging import configure_logging
 def api_router() -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     router.include_router(health.router)
+    router.include_router(auth_routes.router)
+    router.include_router(me_routes.router)
     return router
 
 

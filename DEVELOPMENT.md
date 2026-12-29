@@ -36,3 +36,18 @@ uv run pip-audit
 Read from the process environment only, prefix `UMS_`. Defaults in `app/core/config.py` match
 `compose.yaml`. `UMS_JWT_SECRET` (32 characters or more) has no default. Tune
 `UMS_PASSWORD_TIME_COST` with `uv run python -m scripts.benchmark_password_hashing`.
+
+## Behind a proxy
+
+Rate limits (including login) and stored client hashes use the caller's address. Behind a reverse
+proxy or load balancer that is the proxy's address, so all callers share one login limit. Start
+uvicorn with the proxy's own address or network:
+
+```bash
+uv run uvicorn --factory app.main:create_app --no-access-log \
+  --proxy-headers --forwarded-allow-ips=10.0.0.10
+```
+
+By default only `127.0.0.1` and `::1` are trusted. Do not use `*`: uvicorn then takes the first
+entry of `X-Forwarded-For`, which the caller can set to anything, and the per-address limit can be
+bypassed. The proxy must append to, or replace, `X-Forwarded-For`.

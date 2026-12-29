@@ -19,6 +19,7 @@ from app.services.auth_service import AuthService
 from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
 from app.services.outbox_relay import OutboxRelay
+from app.services.user_service import UserService
 
 
 @dataclass
@@ -32,6 +33,7 @@ class Container:
     passwords: Passwords
     audit: AuditService
     auth: AuthService
+    users: UserService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -74,6 +76,7 @@ def build_container(settings: Settings, clock: Clock | None = None) -> Container
         passwords=passwords,
         audit=audit,
         auth=AuthService(db, passwords, tokens, audit, clock, settings.refresh_token_ttl_days),
+        users=UserService(db, passwords, audit),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),

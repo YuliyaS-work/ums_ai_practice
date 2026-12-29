@@ -1,0 +1,72 @@
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+
+from app.core.enums import Role, UserStatus
+
+
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def storable_text(cls, value: object) -> object:
+        """PostgreSQL refuses NUL, and a lone surrogate cannot be encoded for hashing."""
+        if isinstance(value, str) and any(c == "\x00" or "\ud800" <= c <= "\udfff" for c in value):
+            raise ValueError("Contains characters that are not allowed")
+        return value
+
+
+class ResponseModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# SecretStr is never stripped. New-password strength is checked in `core/security`.
+SuppliedPassword = Annotated[SecretStr, Field(min_length=1, max_length=128)]
+
+
+class LoginRequest(RequestModel):
+    identifier: str = Field(min_length=3, max_length=254, description="Email or username")
+    password: SuppliedPassword
+
+
+class RefreshRequest(RequestModel):
+    refresh_token: str = Field(min_length=20, max_length=200)
+
+
+class TokenPair(ResponseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105
+    expires_in: int = Field(description="Access token lifetime in seconds", examples=[900])
+
+
+class ProfileOut(ResponseModel):
+    first_name: str
+    last_name: str
+    phone: str | None
+    school: str | None
+    timezone: str
+    avatar_url: str | None
+
+
+class MeResponse(ResponseModel):
+    id: UUID
+    role: Role
+    status: UserStatus
+    # Plain str on output: re-validating a stored address could turn a read into a 500.
+    email: str | None
+    username: str | None
+    is_email_verified: bool
+    must_change_password: bool
+    is_child: bool
+    trainer_id: UUID | None
+    player_profile_id: UUID | None
+    impersonated_by: UUID | None
+    profile: ProfileOut
+
+
+class AuthResponse(ResponseModel):
+    tokens: TokenPair
+    user: MeResponse
