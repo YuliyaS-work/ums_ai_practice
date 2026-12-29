@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
-from app.api.deps import ANYONE, ClientDep, ContainerDep, public, require
+from app.api.deps import ANYONE, Caller, ClientDep, ContainerDep, public, require
 from app.api.errors import error_responses
 from app.api.v1.identity.schemas import (
     AuthResponse,
@@ -13,6 +13,7 @@ from app.api.v1.identity.schemas import (
     PasswordResetRequest,
     RefreshRequest,
     TokenPair,
+    VerifyEmailRequest,
 )
 from app.repositories.identity_repo import Principal
 
@@ -64,6 +65,21 @@ async def limit_password_change(
 ) -> Principal:
     await container.limiter.check(
         container.settings.password_change_limit, "password-change", str(principal.user_id)
+    )
+    return principal
+
+
+# A child account has no email address of its own.
+_email_owner = require(*(caller for caller in Caller if caller is not Caller.CHILD))
+
+
+async def limit_verification_resend(
+    principal: Annotated[Principal, Depends(_email_owner)], container: ContainerDep
+) -> Principal:
+    await container.limiter.check(
+        container.settings.verification_resend_limit,
+        "verification-resend",
+        str(principal.user_id),
     )
     return principal
 
@@ -160,3 +176,31 @@ async def change_password(
             client,
         )
     )
+
+
+@router.post(
+    "/verify-email",
+    status_code=204,
+    summary="Confirm an email address with an emailed link",
+    responses=error_responses(422, 429, 503),
+    dependencies=[Depends(public(limited=False)), Depends(limit_token_use)],
+)
+async def verify_email(
+    payload: VerifyEmailRequest, container: ContainerDep, client: ClientDep
+) -> None:
+    await container.recovery.verify_email(payload.token, client)
+
+
+@router.post(
+    "/verify-email/resend",
+    status_code=202,
+    response_class=Response,
+    summary="Email a new verification link",
+    responses=error_responses(401, 403, 429),
+)
+async def resend_verification(
+    container: ContainerDep,
+    principal: Annotated[Principal, Depends(limit_verification_resend)],
+) -> Response:
+    await container.recovery.request_email_verification(principal.user_id)
+    return Response(status_code=202)

@@ -76,6 +76,10 @@ class PasswordChangeRequest(RequestModel):
     new_password: SuppliedPassword
 
 
+class VerifyEmailRequest(RequestModel):
+    token: OneTimeTokenValue
+
+
 class TokenPair(ResponseModel):
     access_token: str
     refresh_token: str
