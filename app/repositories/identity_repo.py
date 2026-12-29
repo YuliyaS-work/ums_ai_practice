@@ -132,7 +132,7 @@ class IdentityRepository:
         )
         return list(rows)
 
-    def add(self, entity: User | Profile | RefreshToken) -> None:
+    def add(self, entity: User | Profile | TrainerProfile | RefreshToken | OneTimeToken) -> None:
         self._s.add(entity)
 
     async def flush(self) -> None:

@@ -8,14 +8,20 @@ import pytest
 from app.bootstrap import Container, build_container
 from app.core.config import Settings
 from app.main import create_app
+from tests.fakes import FakeEmailSender
 from tests.support import FakeClock
 
 
 @pytest.fixture
+def mailbox() -> FakeEmailSender:
+    return FakeEmailSender()
+
+
+@pytest.fixture
 async def app_client(
-    settings: Settings, clean: None, clock: FakeClock
+    settings: Settings, clean: None, clock: FakeClock, mailbox: FakeEmailSender
 ) -> AsyncIterator[tuple[httpx.AsyncClient, Container]]:
-    app = create_app(settings, clock)
+    app = create_app(settings, clock, mailbox)
     container: Container = app.state.container
     await container.redis.flushdb()
     transport = httpx.ASGITransport(app=app)
@@ -36,9 +42,9 @@ def container(app_client: tuple[httpx.AsyncClient, Container]) -> Container:
 
 @pytest.fixture
 async def bare_container(
-    settings: Settings, clean: None, clock: FakeClock
+    settings: Settings, clean: None, clock: FakeClock, mailbox: FakeEmailSender
 ) -> AsyncIterator[Container]:
-    container = build_container(settings, clock)
+    container = build_container(settings, clock, mailbox)
     await container.redis.flushdb()
     yield container
     await container.aclose()

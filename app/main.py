@@ -11,6 +11,7 @@ from app.bootstrap import build_container
 from app.core.clock import Clock
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.services.ports.email_sender import EmailSender
 
 
 def api_router() -> APIRouter:
@@ -21,10 +22,14 @@ def api_router() -> APIRouter:
     return router
 
 
-def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    clock: Clock | None = None,
+    email_sender: EmailSender | None = None,
+) -> FastAPI:
     """Run with `uvicorn --factory app.main:create_app --no-access-log`."""
     configure_logging()
-    container = build_container(settings or get_settings(), clock)
+    container = build_container(settings or get_settings(), clock, email_sender)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

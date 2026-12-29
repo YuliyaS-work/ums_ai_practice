@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.outbox import QueueName
 from app.integrations.arq_queue import queue_key
-from app.jobs import maintenance
+from app.jobs import emails, maintenance
 from app.jobs.retry import JOB_TIMEOUT_SECONDS, MAX_TRIES
 
 
@@ -49,7 +49,11 @@ class DefaultWorker:
     on_shutdown = shutdown
     max_tries = MAX_TRIES
     job_timeout = JOB_TIMEOUT_SECONDS
-    functions: ClassVar[list[Any]] = []
+    functions: ClassVar[list[Any]] = [
+        emails.send_trainer_invite,
+        emails.send_password_reset,
+        emails.send_verification_email,
+    ]
     cron_jobs: ClassVar[list[Any]] = [
         # Daily and at start-up rather than monthly: idempotent, and a missed run cannot hurt.
         cron(maintenance.create_audit_partitions, hour=1, minute=0, run_at_startup=True),

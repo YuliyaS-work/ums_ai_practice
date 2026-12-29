@@ -13,12 +13,15 @@ from app.core.security import Passwords, TokenCodec
 from app.db.engine import create_engine
 from app.db.unit_of_work import Database
 from app.integrations.arq_queue import ArqJobQueue
+from app.integrations.smtp_email import SmtpEmailSender
+from app.services.account_mail import AccountMail
 from app.services.audit_partitions import AuditPartitions
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
 from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
 from app.services.outbox_relay import OutboxRelay
+from app.services.ports.email_sender import EmailSender
 from app.services.user_service import UserService
 
 
@@ -34,6 +37,7 @@ class Container:
     audit: AuditService
     auth: AuthService
     users: UserService
+    mail: AccountMail
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -53,7 +57,21 @@ class Container:
                     self.passwords.close()
 
 
-def build_container(settings: Settings, clock: Clock | None = None) -> Container:
+def _smtp_sender(settings: Settings) -> EmailSender:
+    password = settings.smtp_password
+    return SmtpEmailSender(
+        settings.smtp_host,
+        settings.smtp_port,
+        settings.email_from,
+        starttls=settings.smtp_starttls,
+        username=settings.smtp_username,
+        password=password.get_secret_value() if password else None,
+    )
+
+
+def build_container(
+    settings: Settings, clock: Clock | None = None, email_sender: EmailSender | None = None
+) -> Container:
     clock = clock or SystemClock()
     engine = create_engine(settings)
     db = Database(engine)
@@ -77,6 +95,9 @@ def build_container(settings: Settings, clock: Clock | None = None) -> Container
         audit=audit,
         auth=AuthService(db, passwords, tokens, audit, clock, settings.refresh_token_ttl_days),
         users=UserService(db, passwords, audit),
+        mail=AccountMail(
+            db, tokens, email_sender or _smtp_sender(settings), clock, settings.app_base_url
+        ),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),
