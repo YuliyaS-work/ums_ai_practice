@@ -1,5 +1,6 @@
 """Five attempts with exponential backoff, then a dead-letter log record."""
 
+import asyncio
 import functools
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
@@ -9,6 +10,9 @@ from arq import Retry
 from arq.typing import WorkerCoroutine
 
 MAX_TRIES = 5
+JOB_TIMEOUT_SECONDS = 300
+# Shorter than ARQ's limit: ARQ cancels the job, and a cancelled job is recorded as failed for good.
+BODY_TIMEOUT_SECONDS: float = JOB_TIMEOUT_SECONDS - 30
 log = structlog.get_logger()
 
 JobFunction = Callable[..., Awaitable[None]]
@@ -18,7 +22,8 @@ def resilient(job: JobFunction) -> WorkerCoroutine:
     @functools.wraps(job)
     async def run(ctx: dict[str, Any], *args: Any) -> None:
         try:
-            await job(ctx, *args)
+            async with asyncio.timeout(BODY_TIMEOUT_SECONDS):
+                await job(ctx, *args)
         except Exception as err:
             attempt = ctx.get("job_try", 1)
             if attempt >= MAX_TRIES:

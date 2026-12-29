@@ -12,7 +12,7 @@ from app.core.logging import configure_logging
 from app.db.outbox import QueueName
 from app.integrations.arq_queue import queue_key
 from app.jobs import maintenance
-from app.jobs.retry import MAX_TRIES
+from app.jobs.retry import JOB_TIMEOUT_SECONDS, MAX_TRIES
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -35,6 +35,7 @@ class CriticalWorker:
     on_startup = startup
     on_shutdown = shutdown
     max_tries = MAX_TRIES
+    job_timeout = JOB_TIMEOUT_SECONDS
     functions: ClassVar[list[Any]] = []
     cron_jobs: ClassVar[list[Any]] = [
         cron(maintenance.relay_outbox, second=set(range(0, 60, 2))),
@@ -47,6 +48,7 @@ class DefaultWorker:
     on_startup = startup
     on_shutdown = shutdown
     max_tries = MAX_TRIES
+    job_timeout = JOB_TIMEOUT_SECONDS
     functions: ClassVar[list[Any]] = []
     cron_jobs: ClassVar[list[Any]] = [
         cron(maintenance.purge_idempotency_keys, minute=15),

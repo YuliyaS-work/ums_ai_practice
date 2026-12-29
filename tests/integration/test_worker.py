@@ -13,7 +13,14 @@ def test_workers_listen_on_separate_queues() -> None:
 @pytest.mark.parametrize("worker", [CriticalWorker, DefaultWorker])
 def test_arq_receives_every_worker_setting(worker: type) -> None:
     kwargs = get_kwargs(worker)
-    expected = {"queue_name", "redis_settings", "on_startup", "on_shutdown", "max_tries"}
+    expected = {
+        "queue_name",
+        "redis_settings",
+        "on_startup",
+        "on_shutdown",
+        "max_tries",
+        "job_timeout",
+    }
     assert expected <= set(kwargs)
 
 

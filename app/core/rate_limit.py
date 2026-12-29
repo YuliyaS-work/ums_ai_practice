@@ -9,14 +9,25 @@ from limits.aio.storage import RedisStorage
 from limits.aio.strategies import FixedWindowRateLimiter
 
 from app.core.errors import RateLimitedError, ServiceUnavailableError
+from app.core.redis_pool import create_redis_pool
 
 log = structlog.get_logger()
 
 
 class RateLimiter:
-    def __init__(self, redis_url: str) -> None:
-        self._storage = RedisStorage(f"async+{redis_url}", implementation="redispy")
+    def __init__(self, redis_url: str, *, timeout_seconds: float = 1.0) -> None:
+        # Without timeouts a Redis that hangs, rather than refuses, stalls every request.
+        self._pool = create_redis_pool(redis_url, timeout_seconds=timeout_seconds)
+        self._storage = RedisStorage(
+            f"async+{redis_url}",
+            implementation="redispy",
+            # `limits` types every option as a scalar, but documents this one.
+            connection_pool=self._pool,  # type: ignore[arg-type]
+        )
         self._strategy = FixedWindowRateLimiter(self._storage)
+
+    async def aclose(self) -> None:
+        await self._pool.disconnect()
 
     async def check(self, rule: str, scope: str, key: str, *, fail_closed: bool = False) -> None:
         """Count one request. `fail_closed` is for login and public writes (architecture §9)."""

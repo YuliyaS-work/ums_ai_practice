@@ -8,6 +8,6 @@ os.environ.setdefault(
     "UMS_MIGRATION_DATABASE_URL",
     "postgresql+asyncpg://migrator:migrator@localhost:5433/ums_test",
 )
-os.environ.setdefault("UMS_REDIS_URL", "redis://localhost:6379/1")
+os.environ.setdefault("UMS_REDIS_URL", "redis://localhost:6380/1")
 
 pytest_plugins = ["tests.fixtures_db", "tests.fixtures_app"]

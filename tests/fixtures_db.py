@@ -16,14 +16,14 @@ from app.core.config import Settings, get_settings
 from app.db.base import Base
 from app.db.engine import create_engine
 from app.db.unit_of_work import Database
-from tests.support import FakeClock
+from tests.support import FakeClock, require_disposable_targets
 
 
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     settings = get_settings()
     # The fixtures below truncate every table.
-    assert settings.database_url.endswith("_test"), "refusing to wipe a non-test database"
+    require_disposable_targets(settings)
     return settings
 
 

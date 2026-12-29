@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.core.clock import Clock
 from app.db.unit_of_work import Database
 from app.models.system import OutboxJob
-from app.services.ports.job_queue import JobQueue
+from app.services.ports.job_queue import JobQueue, QueueUnavailableError
 
 log = structlog.get_logger()
 
@@ -17,7 +17,10 @@ class OutboxRelay:
 
     async def relay(self, batch_size: int = 100) -> int:
         """Dispatch due rows. The enqueue happens under the row lock on purpose: if the process
-        dies before commit, the row is sent again with the same job id (at-least-once)."""
+        dies before commit, the row is sent again with the same job id (at-least-once).
+
+        An unreachable queue ends the batch: the row that hit it is backed off, the rest stay
+        due, and the row locks are not held through one timeout per remaining row."""
         sent = 0
         async with self._db.transaction() as session:
             now = self._clock.now()
@@ -31,10 +34,12 @@ class OutboxRelay:
             for job in rows:
                 try:
                     await self._queue.enqueue(job.queue, job.job_name, job.payload, str(job.id))
-                except Exception:
+                except Exception as err:
                     job.attempts += 1
                     job.available_at = now + timedelta(seconds=min(2**job.attempts, 300))
                     log.exception("outbox_enqueue_failed", job_id=str(job.id))
+                    if isinstance(err, QueueUnavailableError):
+                        break
                 else:
                     job.dispatched_at = now
                     sent += 1

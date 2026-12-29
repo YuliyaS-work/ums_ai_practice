@@ -8,7 +8,7 @@
 ## Start
 
 ```bash
-docker compose up -d --wait        # PostgreSQL on 5433, Redis on 6379
+docker compose up -d --wait        # PostgreSQL on 5433, Redis on 6380
 uv sync
 export UMS_JWT_SECRET="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 uv run alembic upgrade head

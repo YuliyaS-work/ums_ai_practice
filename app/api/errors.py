@@ -61,7 +61,9 @@ async def _http_error(_: Request, exc: Exception) -> JSONResponse:
     return _envelope(exc.status_code, code, str(exc.detail), headers=exc.headers)
 
 
-async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
+def internal_error(exc: Exception) -> JSONResponse:
+    """Called by the request middleware, not registered below: Starlette runs a catch-all
+    handler outside user middleware, where the request id is already gone."""
     log.error("unhandled_error", exc_info=exc)
     return _envelope(500, "INTERNAL_ERROR", "Internal server error")
 
@@ -70,4 +72,3 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _app_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(HTTPException, _http_error)
-    app.add_exception_handler(Exception, _unhandled)

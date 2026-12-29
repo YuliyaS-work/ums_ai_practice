@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
@@ -43,11 +43,16 @@ class IdempotencyGuard:
         request_hash = hashlib.sha256(
             json.dumps(request, sort_keys=True, default=str).encode()
         ).hexdigest()
-        replay = await self._claim(key, principal_id, endpoint, request_hash)
-        if replay is not None:
-            return replay
+        claim = await self._claim(key, principal_id, endpoint, request_hash)
+        if isinstance(claim, StoredResponse):
+            return claim
 
-        match = (IdempotencyKey.key == key, IdempotencyKey.principal_id == principal_id)
+        # `claimed_at` marks this holder: once a stale claim is retaken, neither write matches.
+        match = (
+            IdempotencyKey.key == key,
+            IdempotencyKey.principal_id == principal_id,
+            IdempotencyKey.claimed_at == claim,
+        )
         try:
             response = await operation()
         except Exception:
@@ -72,8 +77,8 @@ class IdempotencyGuard:
 
     async def _claim(
         self, key: str, principal_id: UUID, endpoint: str, request_hash: str
-    ) -> StoredResponse | None:
-        """Return the stored response for a replay, or None once this caller holds the claim."""
+    ) -> StoredResponse | datetime:
+        """Return the stored response for a replay, or the claim time once this caller holds it."""
         now = self._clock.now()
         async with self._db.transaction() as session:
             inserted = await session.scalar(
@@ -89,7 +94,7 @@ class IdempotencyGuard:
                 .returning(IdempotencyKey.key)
             )
             if inserted is not None:
-                return None
+                return now
             row = await session.scalar(
                 select(IdempotencyKey)
                 .where(IdempotencyKey.key == key, IdempotencyKey.principal_id == principal_id)
@@ -104,7 +109,7 @@ class IdempotencyGuard:
             if now - row.claimed_at < STALE_CLAIM:
                 raise _in_progress()
             row.claimed_at = now
-            return None
+            return now
 
 
 def _in_progress() -> ConflictError:

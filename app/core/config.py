@@ -11,7 +11,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://app:app@localhost:5433/ums"
     migration_database_url: str = "postgresql+asyncpg://migrator:migrator@localhost:5433/ums"
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://localhost:6380/0"
+    redis_timeout_seconds: float = Field(default=1.0, gt=0)
     jwt_secret: SecretStr = Field(min_length=32)
 
     access_token_ttl_seconds: int = 900
