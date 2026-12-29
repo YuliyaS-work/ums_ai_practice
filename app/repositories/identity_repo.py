@@ -121,9 +121,20 @@ class IdentityRepository:
     async def flush(self) -> None:
         await self._s.flush()
 
+    async def lock_family(self, family_id: UUID) -> None:
+        """Held until commit. Row locks alone let a revocation miss a token that a concurrent
+        rotation has inserted but not committed."""
+        await self._s.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(str(family_id), 0)))
+        )
+
     async def lock_refresh_token(self, token_hash: str) -> RefreshToken | None:
+        """Reads the row again, even if this session has seen it before."""
         return await self._s.scalar(
-            select(RefreshToken).where(RefreshToken.token_hash == token_hash).with_for_update()
+            select(RefreshToken)
+            .where(RefreshToken.token_hash == token_hash)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
     async def get_refresh_token(self, token_hash: str) -> RefreshToken | None:

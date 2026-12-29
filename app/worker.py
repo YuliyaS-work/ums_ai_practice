@@ -54,4 +54,5 @@ class DefaultWorker:
         # Daily and at start-up rather than monthly: idempotent, and a missed run cannot hurt.
         cron(maintenance.create_audit_partitions, hour=1, minute=0, run_at_startup=True),
         cron(maintenance.purge_idempotency_keys, minute=15),
+        cron(maintenance.purge_expired_tokens, hour=2, minute=30),
     ]
