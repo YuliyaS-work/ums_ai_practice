@@ -1,14 +1,14 @@
-# TASK-001 Code Review, round 2: fixes since d846b05
+# TASK-001 Code Review, round 3: plan tasks 9-16
 
-Scope: all uncommitted changes on top of `d846b05`: the wipe guard, log redaction, Redis pool and
-timeouts, relay stop, idempotency claim matching, job time limit, request ids on 500s, and their tests.
-This replaces the round 1 review; its findings are tracked at the end.
+Scope: `origin/main...12cce23` on `feature/task-001-identity` (8 commits, 40 files): identity tables,
+passwords and tokens, audit log, feature flags, login/refresh/logout, `GET /me`, the super admin
+command, and tenant scopes. This replaces the round 2 review, which stays in git history.
 
 ## Summary
 
-The three latest fixes work, and their tests fail when the fixes are removed. M1, M3, M4 and M5 from
-round 1 are resolved. M2 is resolved for database errors only: Pydantic validation errors still put
-personal data in logs. No critical issues, 1 major, 4 new minor, 4 minor still open from round 1.
+The code follows the architecture and all automated checks pass. One major security issue should be
+fixed before merge: stored client hashes use the JWT signing key, so a stored hash can be turned into a
+valid super admin token. 0 critical, 1 major, 5 minor, 2 decisions.
 
 ## Issues Found
 
@@ -18,90 +18,93 @@ None.
 
 ### Major (Should Fix)
 
-- [ ] **R1. Validation errors still put personal data in logs** - `app/core/safe_traceback.py:11,41-42`
-  Only database errors are scrubbed. Every other exception keeps its full message, and Pydantic quotes
-  the rejected input in its message. Reproduced twice with `victim@example.com` as the bad value: a
-  route whose code called `model_validate`, and a route whose return value did not match its
-  `response_model`. Both returned a clean 500, and both wrote the address to the `unhandled_error` log.
-  Conventions section 9 says PII never reaches logs. Submitted request bodies are not affected: they
-  become a 422 and are not logged.
-  **Fix:** treat `pydantic.ValidationError` and FastAPI's `ValidationException` family (which includes
-  `ResponseValidationError`) like database errors, and rename `DATABASE_ERRORS` and
-  `involves_database` to match. Test both routes above.
+- [ ] **M1. A stored user-agent hash can be a valid token signature** - `app/core/security.py:129`
+  `pseudonymise()` computes HMAC-SHA256 with the JWT secret, which is exactly how HS256 signs a token.
+  The user agent is chosen by the caller. Reproduced: a player logged in with an unsigned super admin
+  token (`header.payload`) as `User-Agent`, then used the stored `user_agent_hash` as its signature.
+  `GET /me` accepted the forged token and returned the super admin's account.
+  The attacker needs any login, an admin's id, and read access to `refresh_tokens` (a backup, a
+  replica, a read-only injection). That is why this is not critical. The forged expiry is also the
+  attacker's choice, and only changing the secret revokes the token.
+  **Fix:** derive a separate key for client hashes, for example
+  `hmac.new(secret, b"client-pseudonym", sha256).digest()`, and use it in `pseudonymise()`. Add a test
+  that a pseudonymised `header.payload` is rejected by `decode_access`. Nothing is deployed, so no
+  data migration is needed.
 
 ### Minor (Consider)
 
-- [ ] **r2.** `app/services/outbox_relay.py:41` - no test proves that an ordinary enqueue failure lets
-  the rest of the batch continue. Making the relay stop on every error still passed all 100 tests. Add
-  a queue that fails one job of three with a non-connection error, and expect 2 sent.
-- [ ] **r3.** `tests/integration/test_outbox.py:22` - `FakeQueue` raises the built-in `ConnectionError`,
-  but the `JobQueue` protocol now requires `QueueUnavailableError`. The "queue is down" test therefore
-  exercises the wrong branch. Raise the protocol's error.
-- [ ] **r4.** `app/worker.py:29` - ARQ's own Redis client gets a connect timeout but no read timeout,
-  and `RedisSettings` has no option for one. By reading, not reproduced: a Redis that hangs would stall
-  the worker's polling, so relay cron jobs would not start. The new timeouts do not cover this. Consider
-  a liveness check on the worker, or passing ARQ a client built on `create_redis_pool`.
-- [ ] **r5.** `app/api/middleware.py:28-30` - stray blank line between `status` and `started`, which
-  are one group of state. Cosmetic.
+- [ ] **m1. Raising the hash cost reveals which accounts exist** - `app/core/security.py:37,43-50`
+  The dummy hash uses the current `time_cost`, but stored hashes keep their old one and are never
+  upgraded. Measured with a stored cost of 3 and a current cost of 6: 33 ms for an existing account,
+  63 ms for an unknown one. It has no effect until `UMS_PASSWORD_TIME_COST` changes after accounts
+  exist, but the plan (F1) expects tuning.
+  **Fix:** on successful login, rehash when `check_needs_rehash` says so. Accounts that have not
+  logged in since the change stay distinguishable, so tune the cost before the first real accounts.
+- [ ] **m2. Every replay of a used refresh token adds a permanent audit row** -
+  `app/services/auth_service.py:102-110`
+  Reproduced: 20 replays of one token wrote 20 rows, though the family was already revoked by the
+  first. The endpoint is public and allows 300 requests a minute per IP, and audit rows cannot be
+  deleted by the application.
+  **Fix:** have `revoke_family` return the number of rows it revoked, and audit only when it is above 0.
+- [ ] **m3. A login can outlive a password change** - `app/services/auth_service.py:61-77`
+  The second transaction rechecks the status but not the password. Reproduced: replacing the hash
+  during verification still gave the old password a new session. It cannot happen today, because no
+  endpoint changes a password. It matters once reset ends all sessions.
+  **Fix:** lock the user row in the second transaction and refuse if `password_hash` differs from the
+  one verified. The password change must lock the same row.
+- [ ] **m4. Every integrity error is reported as a taken email** - `app/services/user_service.py:107`
+  A failed audit or profile insert would also tell the operator `EMAIL_TAKEN`.
+  **Fix:** catch around the user `flush()` only, or check the constraint name.
+- [ ] **m5. Player and coach routes have no scope guard test** - `tests/unit/test_route_access.py`
+  Only `/trainer` routes are checked for using their scope. A future coach or player route could use
+  `require(...)` alone and take a raw `trainer_id`.
+  **Fix:** add the same kind of check when the first such route arrives.
 
-Still open from round 1:
+### Decisions needed
 
-- [ ] **m1.** `app/bootstrap.py:30-32` - `aclose()` closes the main client but not the limiter's pool.
-  Reproduced: one limiter connection was still open after `aclose()`. If closing Redis raises, the
-  database engine is not disposed either. Give `RateLimiter` a close method and use `try/finally`.
-- [ ] **m5.** `app/api/deps.py:30` - behind a proxy, all callers share one address for rate limits
-  unless uvicorn's trusted proxy setting is configured. Document before login limits ship.
-- [ ] **m6.** `app/main.py:31-35` - API docs and schema are public in every environment. Decide.
-- [ ] **m7.** `.github/workflows/ci.yml` - no `permissions:` block, and actions use mutable tags.
+- [ ] **D1.** `app/api/deps.py:139` - a coach keeps `CoachScope` when their trainer's account is
+  inactive; `PlayerScope` refuses in that case. Confirmed that the principal still carries the trainer
+  id. The specs only require hiding the tenant from players. Should coaches lose access too?
+- [ ] **D2.** `app/api/v1/identity/auth_routes.py:54` - `/auth/refresh` is not rate limited while Redis
+  is down. Architecture section 9 says public writes fail closed, but the API spec lists no `503` for
+  refresh. Failing closed would end sessions during a Redis outage. Record which is intended.
 
 ### Positive Notes
 
-- The Redis pool holds up beyond its 50 connections. With a silent Redis, 300 simultaneous calls all
-  gave up in about 1 s. With a live one, 2000 simultaneous limiter checks all succeeded.
-- Matching `claimed_at` is a small, precise fix. The tests cover both a late failure and a late success.
-- `QueueUnavailableError` keeps Redis types out of the service layer, so import contracts still hold.
-- The job time limit leaves shutdown cancellation alone, and a test proves it.
-- The middleware re-raises when a response has already started, instead of sending a second one.
+- Refresh rotation is sound under concurrency. The family lock covers a replay racing a rotation, and
+  a test holds the transaction open to prove it. Revocation is committed before the error is raised.
+- Role, status, and tenant come from the database on each request, not from token claims, so
+  deactivation works immediately.
+- Login failures return identical bodies, hashing runs outside the transaction, and login is refused
+  when the limiter cannot count.
+- The audit log is protected twice, by grants and by triggers, with tests for both.
+- The partition function pins its `search_path` and is executable only by the application role.
+- Tokens and client details are kept out of `repr` and stored only as hashes.
 
-## Round 1 Findings
+## Earlier Findings
 
-| Finding | Status |
-|:---|:---|
-| M1 Redis timeout on the main client | Resolved |
-| M2 Personal data in exception text | Resolved for database errors; the rest is R1 |
-| M3 Redaction misses password variants | Resolved |
-| M4 Timed-out job neither retried nor dead-lettered | Resolved |
-| M5 Request id lost on 500s | Resolved |
-| m2 Claim matching, m3 stale claim tests, m4 handler tests | Resolved |
-| m1, m5, m6, m7 | Open, listed above |
+Checked by reading only. Resolved: R1, r3, and m1, m5, m7 of the earlier numbering; r2 now has a test.
+Still open: old m6, API docs and schema are public in every environment. Not rechecked: r4 (no read
+timeout on ARQ's own Redis client) and r5 (blank line).
 
 ## Verification Evidence
 
-Run during this review, on Windows, in the worktree, with `PYTHONUTF8=1` and
-`UMS_REDIS_URL=redis://localhost:6380/1`.
+Run during this review on commit `12cce23`, on Windows, against the compose PostgreSQL and Redis.
 
 | Check | Result |
 |:---|:---|
-| `pytest --cov` | 100 passed, 97% coverage (CI floor 85%) |
+| `pytest --cov` | 203 passed, 99% coverage |
 | `ruff check .` | Passed |
-| `ruff format --check .` | 74 files already formatted |
-| `mypy app tests scripts` | No issues in 69 files |
+| `ruff format --check .` | 103 files already formatted |
+| `mypy app tests scripts` | No issues in 98 files |
 | `lint-imports` | 5 kept, 0 broken |
 | `pip-audit` | No known vulnerabilities |
+| TODO/FIXME/HACK in `app`, `tests`, `scripts` | None |
+| Secret-like literals in added lines | Pattern search found no credential |
 | File naming | Skill prefixes correct |
-| No uncommitted task changes | **Not met:** 20 modified and 10 untracked files, including this one |
+| Uncommitted changes | None before this file was written |
 
-Fixes were also reverted one at a time in a scratch copy, running the full suite each time:
+M1, m1, m2, m3 and D1 were reproduced with temporary tests kept outside the repository. m4, m5 and D2
+come from reading the code.
 
-| Change | Tests failing |
-|:---|:---|
-| Drop the `claimed_at` match | 2 |
-| Relay does not stop on a connection failure | 2 |
-| Relay stops on every failure | **0** (r2) |
-| Default Redis pool instead of the blocking one | 2 |
-| No time limit inside `resilient` | 1 |
-| `hide_parameters=False` | 1 |
-| Error envelope sent after the response started | 1 |
-| Redis pool left open on close | 1 |
-
-Not verified: the CI workflow, and a real ARQ worker process against a hung Redis.
+Not verified: GitHub Actions and GitGuardian on this branch, and hashing speed on the target hardware.

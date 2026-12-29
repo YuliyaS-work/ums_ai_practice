@@ -1,3 +1,5 @@
+import base64
+import json
 import secrets
 from datetime import UTC, datetime
 
@@ -90,3 +92,24 @@ def test_stored_digests_do_not_reveal_the_input() -> None:
     assert tokens.pseudonymise(None) is None
     other = TokenCodec(secrets.token_hex(32), 900, FakeClock(datetime.now(UTC)))
     assert tokens.pseudonymise("203.0.113.7") != other.pseudonymise("203.0.113.7")
+
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def test_a_client_hash_cannot_be_used_as_a_token_signature() -> None:
+    """A caller picks the User-Agent, so its stored hash must not sign anything."""
+    clock = FakeClock(datetime.now(UTC))
+    claims = {
+        "sub": str(new_id()),
+        "role": Role.SUPER_ADMIN.value,
+        "exp": int(clock.now().timestamp()) + 900,
+    }
+    parts = ({"alg": "HS256", "typ": "JWT"}, claims)
+    unsigned = ".".join(b64url(json.dumps(part).encode()) for part in parts)
+    digest = codec(clock).pseudonymise(unsigned)
+    assert digest is not None
+
+    with pytest.raises(NotAuthenticatedError):
+        codec(clock).decode_access(f"{unsigned}.{b64url(bytes.fromhex(digest))}")

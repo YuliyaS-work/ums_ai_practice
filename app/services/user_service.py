@@ -81,29 +81,29 @@ class UserService:
         await self._passwords.validate_new(password, [email, first_name, last_name])
         password_hash = await self._passwords.hash(password)
         user_id = new_id()
-        try:
-            async with self._db.transaction() as session:
-                repo = IdentityRepository(session)
-                repo.add(
-                    User(
-                        id=user_id,
-                        email=email,
-                        password_hash=password_hash,
-                        role=Role.SUPER_ADMIN,
-                        status=UserStatus.ACTIVE,
-                        is_email_verified=True,
-                    )
+        async with self._db.transaction() as session:
+            repo = IdentityRepository(session)
+            repo.add(
+                User(
+                    id=user_id,
+                    email=email,
+                    password_hash=password_hash,
+                    role=Role.SUPER_ADMIN,
+                    status=UserStatus.ACTIVE,
+                    is_email_verified=True,
                 )
+            )
+            try:
                 await repo.flush()
-                repo.add(Profile(user_id=user_id, first_name=first_name, last_name=last_name))
-                await self._audit.record(
-                    action=AuditAction.USER_CREATED,
-                    actor_user_id=user_id,
-                    subject_type="user",
-                    subject_id=user_id,
-                    details={"role": Role.SUPER_ADMIN.value},
-                    request_id="cli",
-                )
-        except IntegrityError as err:
-            raise ConflictError("EMAIL_TAKEN", "Email is already registered") from err
+            except IntegrityError as err:
+                raise ConflictError("EMAIL_TAKEN", "Email is already registered") from err
+            repo.add(Profile(user_id=user_id, first_name=first_name, last_name=last_name))
+            await self._audit.record(
+                action=AuditAction.USER_CREATED,
+                actor_user_id=user_id,
+                subject_type="user",
+                subject_id=user_id,
+                details={"role": Role.SUPER_ADMIN.value},
+                request_id="cli",
+            )
         return user_id

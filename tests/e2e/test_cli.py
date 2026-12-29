@@ -2,6 +2,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.bootstrap import Container
 from app.cli import main
@@ -33,6 +34,17 @@ async def test_refuses_a_duplicate_email_and_a_weak_password(bare_container: Con
         await bare_container.users.create_super_admin(
             password="a" * 16, **{**ADMIN, "email": "two@example.com"}
         )
+
+
+async def test_an_unrelated_integrity_error_is_not_reported_as_a_taken_email(
+    bare_container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(**_: object) -> None:
+        raise IntegrityError("INSERT INTO audit_log", {}, Exception("constraint"))
+
+    monkeypatch.setattr(bare_container.audit, "record", fail)
+    with pytest.raises(IntegrityError):
+        await bare_container.users.create_super_admin(password=PASSWORD, **ADMIN)
 
 
 def test_cli_reads_the_password_from_the_environment(

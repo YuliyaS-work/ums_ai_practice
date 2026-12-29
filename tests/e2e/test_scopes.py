@@ -99,6 +99,16 @@ async def test_deactivated_coach_loses_the_coach_scope(probe: Probe) -> None:
     assert (await get(probe, "/probe/coach", coach)).status_code == 404
 
 
+@pytest.mark.parametrize("status", [UserStatus.PENDING, UserStatus.INACTIVE, UserStatus.DELETED])
+async def test_coach_loses_the_coach_scope_when_the_trainer_is_not_active(
+    probe: Probe, status: UserStatus
+) -> None:
+    _, container = probe
+    trainer = await create_trainer(container, status=status)
+    coach = await create_coach(container, trainer.id)
+    assert (await get(probe, "/probe/coach", coach)).status_code == 404
+
+
 async def test_password_change_required_blocks_other_routes(probe: Probe) -> None:
     _, container = probe
     trainer = await create_trainer(container, must_change_password=True)

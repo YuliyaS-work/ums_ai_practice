@@ -59,19 +59,37 @@ class AuthService:
         self._refresh_ttl = timedelta(days=refresh_ttl_days)
 
     async def login(self, identifier: str, password: str, client: ClientInfo) -> LoginResult:
+        # A second attempt: a parallel login may have rehashed the same password meanwhile.
+        for _ in range(2):
+            result = await self._try_login(identifier, password, client)
+            if result is not None:
+                return result
+        raise _invalid_credentials()
+
+    async def _try_login(
+        self, identifier: str, password: str, client: ClientInfo
+    ) -> LoginResult | None:
+        """None when the stored hash changed after it was verified."""
         async with self._db.transaction() as session:
             user = await IdentityRepository(session).get_user_by_identifier(identifier)
         # Outside the transaction: hashing must not hold a database connection.
         matched = await self._passwords.verify(user.password_hash if user else None, password)
         if user is None or not matched:
             raise _invalid_credentials()
+        new_hash = None
+        if self._passwords.needs_rehash(user.password_hash):
+            new_hash = await self._passwords.hash(password)
 
         async with self._db.transaction() as session:
             repo = IdentityRepository(session)
+            current = await repo.lock_user(user.id)
             principal = await repo.get_principal(user.id)
-            current = await repo.get_user(user.id)
             if principal is None or current is None or principal.status is not UserStatus.ACTIVE:
                 raise _invalid_credentials()
+            if current.password_hash != user.password_hash:
+                return None
+            if new_hash is not None:
+                current.password_hash = new_hash
             current.last_login_at = self._clock.now()
             tokens = self._issue(repo, principal, new_id(), client)
         return LoginResult(user.id, tokens)
@@ -99,15 +117,17 @@ class AuthService:
                     raise _invalid_refresh()
                 row.consumed_at = now
                 return self._issue(repo, principal, row.family_id, client)
-            await repo.revoke_family(row.family_id, now)
-            await self._audit.record(
-                action=AuditAction.REFRESH_REUSE_DETECTED,
-                actor_user_id=row.user_id,
-                subject_type="user",
-                subject_id=row.user_id,
-                details={"family_id": str(row.family_id)},
-                ip_hash=self._tokens.pseudonymise(client.ip),
-            )
+            # Audited only when it revokes something: audit rows are permanent, and anyone
+            # holding a used token can replay it.
+            if await repo.revoke_family(row.family_id, now):
+                await self._audit.record(
+                    action=AuditAction.REFRESH_REUSE_DETECTED,
+                    actor_user_id=row.user_id,
+                    subject_type="user",
+                    subject_id=row.user_id,
+                    details={"family_id": str(row.family_id)},
+                    ip_hash=self._tokens.pseudonymise(client.ip),
+                )
         # Raised after the commit: raising inside would roll the revocation back.
         raise NotAuthenticatedError("REFRESH_REUSE_DETECTED", "Refresh token was already used")
 

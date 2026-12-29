@@ -9,8 +9,10 @@ from sqlalchemy import func, select
 from app.bootstrap import Container
 from app.core.enums import Role, UserStatus
 from app.core.errors import NotAuthenticatedError
+from app.core.security import Passwords
 from app.jobs import maintenance
-from app.models.identity import RefreshToken
+from app.models.admin import AuditLog
+from app.models.identity import RefreshToken, User
 from app.services.auth_service import ClientInfo, IssuedTokens
 from tests.factories import Account, create_user
 from tests.support import PASSWORD, FakeClock
@@ -99,5 +101,73 @@ async def test_purge_removes_tokens_a_week_after_expiry(
     await login(bare_container, await create_user(bare_container, Role.PLAYER))
     clock.advance(days=38)
     await maintenance.purge_expired_tokens({"container": bare_container})
+    async with bare_container.db.transaction() as session:
+        assert await session.scalar(select(func.count()).select_from(RefreshToken)) == 0
+
+
+async def store_hash_with_cost(container: Container, account: Account, time_cost: int) -> str:
+    passwords = Passwords(workers=1, time_cost=time_cost)
+    password_hash = await passwords.hash(PASSWORD)
+    passwords.close()
+    async with container.db.transaction() as session:
+        (await session.get_one(User, account.id)).password_hash = password_hash
+    return password_hash
+
+
+async def stored_hash(container: Container, account: Account) -> str:
+    async with container.db.transaction() as session:
+        return (await session.get_one(User, account.id)).password_hash
+
+
+async def test_login_rehashes_a_password_stored_with_another_cost(
+    bare_container: Container,
+) -> None:
+    account = await create_user(bare_container, Role.PLAYER)
+    await store_hash_with_cost(bare_container, account, 4)
+    await login(bare_container, account)
+    assert ",t=3," in await stored_hash(bare_container, account)
+    await login(bare_container, account)
+
+
+async def test_a_failed_login_leaves_the_stored_hash_alone(bare_container: Container) -> None:
+    account = await create_user(bare_container, Role.PLAYER, status=UserStatus.INACTIVE)
+    old = await store_hash_with_cost(bare_container, account, 4)
+    with pytest.raises(NotAuthenticatedError):
+        await login(bare_container, account)
+    assert await stored_hash(bare_container, account) == old
+
+
+async def test_parallel_logins_survive_each_others_rehash(bare_container: Container) -> None:
+    account = await create_user(bare_container, Role.PLAYER)
+    await store_hash_with_cost(bare_container, account, 4)
+    await asyncio.gather(*(login(bare_container, account) for _ in range(3)))
+
+
+async def test_replaying_a_revoked_family_is_audited_only_once(
+    bare_container: Container,
+) -> None:
+    first = await login(bare_container, await create_user(bare_container, Role.PLAYER))
+    await bare_container.auth.refresh(first, CLIENT)
+    for _ in range(3):
+        with pytest.raises(NotAuthenticatedError) as err:
+            await bare_container.auth.refresh(first, CLIENT)
+        assert err.value.code == "REFRESH_REUSE_DETECTED"
+    async with bare_container.db.transaction() as session:
+        assert await session.scalar(select(func.count()).select_from(AuditLog)) == 1
+
+
+async def test_a_login_does_not_outlive_a_password_change(bare_container: Container) -> None:
+    """The change is not committed yet when the login has already verified the old password."""
+    account = await create_user(bare_container, Role.PLAYER)
+    new_hash = await bare_container.passwords.hash(PASSWORD[::-1])
+    async with bare_container.db.transaction() as session:
+        (await session.get_one(User, account.id)).password_hash = new_hash
+        await session.flush()
+        racing = asyncio.create_task(login(bare_container, account), context=contextvars.Context())
+        await asyncio.sleep(0.5)
+        assert not racing.done()
+    with pytest.raises(NotAuthenticatedError) as err:
+        await racing
+    assert err.value.code == "INVALID_CREDENTIALS"
     async with bare_container.db.transaction() as session:
         assert await session.scalar(select(func.count()).select_from(RefreshToken)) == 0

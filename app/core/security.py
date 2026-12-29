@@ -48,6 +48,10 @@ class Passwords:
         )
         return matched and password_hash is not None
 
+    def needs_rehash(self, password_hash: str) -> bool:
+        """True once the cost settings differ from those the hash was made with."""
+        return self._argon.check_needs_rehash(password_hash)
+
     async def validate_new(self, password: str, user_inputs: Sequence[str] = ()) -> None:
         if not MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH:
             raise _weak("Password must have 12 to 128 characters")
@@ -83,6 +87,10 @@ class AccessClaims:
 class TokenCodec:
     def __init__(self, secret: str, access_ttl_seconds: int, clock: Clock) -> None:
         self._secret = secret
+        # HS256 is HMAC-SHA256 too, so hashing caller text with `secret` would sign it.
+        self._pseudonym_key = hmac.new(
+            secret.encode(), b"client-pseudonym", hashlib.sha256
+        ).digest()
         self._ttl = timedelta(seconds=access_ttl_seconds)
         self._clock = clock
         self.access_ttl_seconds = access_ttl_seconds
@@ -130,4 +138,4 @@ class TokenCodec:
         """Keyed, so stored IP and user-agent hashes cannot be reversed by guessing."""
         if value is None:
             return None
-        return hmac.new(self._secret.encode(), value.encode(), hashlib.sha256).hexdigest()
+        return hmac.new(self._pseudonym_key, value.encode(), hashlib.sha256).hexdigest()

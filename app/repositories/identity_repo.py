@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.enums import LinkStatus, Role, UserStatus
 from app.models.identity import (
@@ -27,7 +28,7 @@ class Principal:
     status: UserStatus
     must_change_password: bool
     is_child: bool
-    trainer_id: UUID | None  # trainer, or coach with an active association
+    trainer_id: UUID | None  # trainer, or active coach of an active trainer
     player_profile_id: UUID | None  # the caller's own profile, adult or child
 
 
@@ -38,6 +39,15 @@ class IdentityRepository:
     async def get_user(self, user_id: UUID) -> User | None:
         return await self._s.get(User, user_id)
 
+    async def lock_user(self, user_id: UUID) -> User | None:
+        """Waits for a concurrent change to the row. Held until commit."""
+        return await self._s.scalar(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update(key_share=True)  # FOR NO KEY UPDATE: child rows can still be added
+            .execution_options(populate_existing=True)
+        )
+
     async def get_user_by_identifier(self, identifier: str) -> User | None:
         # Usernames cannot contain "@", so the two never collide.
         column = User.email if "@" in identifier else User.username
@@ -47,9 +57,16 @@ class IdentityRepository:
         return await self._s.get(Profile, user_id)
 
     async def get_principal(self, user_id: UUID) -> Principal | None:
+        trainer_account = aliased(User)
         coach_of = (
             select(CoachProfile.trainer_id)
-            .where(CoachProfile.user_id == User.id, CoachProfile.is_active)
+            .join(trainer_account, trainer_account.id == CoachProfile.trainer_id)
+            .where(
+                CoachProfile.user_id == User.id,
+                CoachProfile.is_active,
+                trainer_account.status == UserStatus.ACTIVE,
+            )
+            .correlate(User)
             .scalar_subquery()
         )
         own_trainer = (
@@ -142,12 +159,15 @@ class IdentityRepository:
             select(RefreshToken).where(RefreshToken.token_hash == token_hash)
         )
 
-    async def revoke_family(self, family_id: UUID, at: datetime) -> None:
-        await self._s.execute(
+    async def revoke_family(self, family_id: UUID, at: datetime) -> int:
+        """Returns how many tokens this call revoked."""
+        revoked = await self._s.scalars(
             update(RefreshToken)
             .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
             .values(revoked_at=at)
+            .returning(RefreshToken.id)
         )
+        return len(revoked.all())
 
     async def purge_tokens(self, expired_before: datetime) -> None:
         await self._s.execute(delete(RefreshToken).where(RefreshToken.expires_at < expired_before))

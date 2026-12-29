@@ -175,3 +175,18 @@ async def test_login_is_refused_while_the_limiter_cannot_count(
             await container.limiter.aclose()
             container.limiter = working
     assert (response.status_code, code(response)) == (503, "SERVICE_UNAVAILABLE")
+
+
+async def test_refresh_stays_available_while_the_limiter_cannot_count(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    """Failing closed would end every session during a Redis outage (architecture section 9)."""
+    token = (await login(client, await create_user(container, Role.PLAYER)))["refresh_token"]
+    async with silent_redis() as url:
+        working, container.limiter = container.limiter, RateLimiter(url, timeout_seconds=0.1)
+        try:
+            response = await client.post(REFRESH, json={"refresh_token": token})
+        finally:
+            await container.limiter.aclose()
+            container.limiter = working
+    assert response.status_code == 200
