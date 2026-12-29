@@ -1,38 +1,34 @@
-## Verification Report: TASK-001 m7 fix (CI permissions and pinned actions)
+## Verification Report: TASK-001 plan task 9 (identity tables and repository)
 
-**Tier:** Standard (pre-commit)
+**Tier:** Standard (pre-commit), second run
 **Date:** 2026-12-29
-**Branch:** feature/task-001-phase0-identity (HEAD 15728dd, m7 change not yet committed)
-**Environment:** Windows, `UMS_REDIS_URL` unset (test default `redis://localhost:6380/1`), `PYTHONUTF8=1`, project compose PostgreSQL and Redis
+**Branch:** feature/task-001-identity (HEAD bb9f8ea, task 9 changes not yet committed)
+**Environment:** Windows, `UMS_REDIS_URL` unset (test default, Redis on port 6380), `PYTHONUTF8=1`, project compose PostgreSQL and Redis
 
 | # | Check | Status | Details |
 |---|-------|--------|---------|
-| 1 | Uncommitted changes | PENDING COMMIT | `.github/workflows/ci.yml` and this report. The user approved committing and pushing after this check |
+| 1 | Uncommitted changes | PENDING COMMIT (expected) | Modified `app/models/__init__.py` and this report; new `app/core/enums.py`, `app/models/identity.py`, `app/db/alembic/versions/0002_identity.py`, `app/repositories/identity_repo.py`, `tests/integration/test_identity_schema.py`, `tests/integration/test_identity_repo.py` |
 | 2 | File naming | PASS | `tasks/` and `specs/` files are prefixed (or README.md, MANIFEST.md) |
 | 3 | Context Summary | PASS | Given in chat |
-| 4 | Tests | PASS | 111 passed |
+| 4 | Tests | PASS | 119 passed |
 | 5 | `ruff check .` | PASS | All checks passed |
-| 6 | `ruff format --check .` | PASS | 74 files already formatted |
-| 7 | `mypy .` and `mypy app tests scripts` | PASS | No issues in 69 files |
-| 8 | Coverage | PASS | 97.09% (CI floor 85%). The change is workflow configuration only, so it adds no tests |
-| 9 | OWASP Top 10 | PASS | The change narrows the workflow token to `contents: read` and pins both actions. `pip-audit` found no known vulnerabilities |
-| 10 | Code review / self-review | PASS | Self-review of the workflow diff. No second-party review of this change |
+| 6 | `ruff format --check .` | PASS | 80 files already formatted |
+| 7 | `mypy .` and `mypy app tests scripts` | PASS | No issues in 75 source files |
+| 8 | New code has test coverage | PASS | `identity_repo.py`, `identity.py` and migration 0002 are at 100%. Total 98% (CI floor 85%) |
+| 9 | OWASP Top 10 | PASS | Manual review: queries use bound parameters. `pip-audit` found no known vulnerabilities |
+| 10 | Code review / self-review | PASS | Self-review against GOLDEN-PRINCIPLES.md, see Notes. No second-party review of this change |
 | - | `lint-imports` (CI step) | PASS | 5 kept, 0 broken |
-| - | Workflow file | PASS | Parses as YAML |
-| - | Pinned SHAs | PASS | Checked against the upstream tags: `actions/checkout` v4.4.0 and `astral-sh/setup-uv` v5.4.2 |
+| - | Match with the plan | PASS | The five planned files are identical to plan code blocks; the repository test is an addition |
+| - | Secret pattern search in changed files | PASS | Only short dummy placeholders in tests (password hash and token hash columns). This is a text search, not a GitGuardian scan |
 
-**Result:** PASS, pending the commit.
+**Result:** PASS (no blocking issues). The coverage finding from the first run is closed.
 
-### Blocking Issues
-None.
+### Notes (not blocking)
+- The models declare no `relationship()`, so one flush does not order a `User` insert before its
+  `Profile`. Callers must flush between the two.
+- `get_principal` selects the own player profile with `limit(1)` and no ordering. The result is
+  arbitrary if one user matches more than one profile, which the schema does not forbid.
+- `get_principal` is longer than the 30-line guideline.
 
 ### Not verified
-- The edited workflow has not run on GitHub Actions. It runs for the first time after the push.
-- The CI badge for the branch shows "passing" for the previously pushed state (HEAD 15728dd). The badge
-  does not name a commit, and the run details were not read.
-
-### Notes
-- m7 is still unchecked in `tasks/TASK-001/code-reviewer-findings.md`, although the fix is in this change.
-- The compose Redis service on port 6380 was running and served this test run.
-- Earlier verification runs, made before the port change with the old default, executed the test
-  fixture's `flushdb` against database 1 of an unrelated Redis on 6379 (two runs).
+- GitHub Actions and GitGuardian have not run on this change.
