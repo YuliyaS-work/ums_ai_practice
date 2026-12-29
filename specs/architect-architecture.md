@@ -424,6 +424,9 @@ Each library is imported only by its wrapper, enforced by `import-linter`.
 #### 5. Security
 
 - [x] **Login limits** apply to the submitted identifier, email or username, and to the IP.
+- [x] **One-time tokens** are created by the job that emails them, because only the hash is stored.
+      Job payloads carry `user_id` only, which replaces the token ids in Epic-01 section 12. The link
+      puts the token in the URL fragment, so it reaches no server log.
 - [x] **Client hashes** (IP, user agent) use a key derived from the JWT secret, never the secret
       itself, which would let a stored hash serve as a token signature.
 - [x] **Hash cost changes:** login rehashes a password stored with other settings. Accounts that have
