@@ -25,6 +25,10 @@ class Account:
     username: str | None
 
 
+def new_email() -> str:
+    return f"{new_id().hex}@example.com"
+
+
 async def create_user(
     container: Container,
     role: Role,

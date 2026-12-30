@@ -1,5 +1,8 @@
+import secrets
+
 import pytest
 
+from app.api.middleware import loggable_path
 from app.core.errors import UnprocessableError
 from app.core.ids import new_id
 from app.core.logging import redact
@@ -107,3 +110,8 @@ def test_redact_keeps_fields_that_only_mention_a_credential() -> None:
 )
 def test_redact_masks_client_details(key: str) -> None:
     assert redact(None, "info", {key: "value"}) == {key: "[redacted]"}
+
+
+def test_share_codes_are_masked_in_logged_paths() -> None:
+    code = secrets.token_urlsafe(16)
+    assert code not in loggable_path(f"/api/v1/public/share-links/{code}")

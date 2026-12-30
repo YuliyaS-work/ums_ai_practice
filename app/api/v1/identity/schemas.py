@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,9 +10,10 @@ from pydantic import (
     Field,
     SecretStr,
     field_validator,
+    model_validator,
 )
 
-from app.core.enums import Role, UserStatus
+from app.core.enums import Role, ShareLinkKind, UserStatus
 
 
 class RequestModel(BaseModel):
@@ -130,3 +132,47 @@ class MeResponse(ResponseModel):
 class AuthResponse(ResponseModel):
     tokens: TokenPair
     user: MeResponse
+
+
+class PageParams(RequestModel):
+    cursor: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class Page[T](ResponseModel):
+    items: list[T]
+    next_cursor: str | None
+    has_more: bool
+
+
+class ShareLinkFilter(PageParams):
+    kind: ShareLinkKind | None = None
+    is_active: bool | None = None
+
+
+class ShareLinkCreate(RequestModel):
+    kind: ShareLinkKind
+    target_email: Email | None = None
+
+    @model_validator(mode="after")
+    def email_for_coach_links_only(self) -> "ShareLinkCreate":
+        if (self.kind is ShareLinkKind.COACH_UNIQUE) != (self.target_email is not None):
+            raise ValueError("target_email is required for coach links and forbidden otherwise")
+        return self
+
+
+class ShareLinkResponse(ResponseModel):
+    id: UUID
+    code: str
+    kind: ShareLinkKind
+    target_email: str | None
+    expires_at: datetime | None
+    max_uses: int | None
+    use_count: int
+    is_active: bool
+    created_at: datetime
+
+
+class ShareLinkPreview(ResponseModel):
+    business_name: str
+    kind: ShareLinkKind
