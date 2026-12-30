@@ -99,6 +99,11 @@ class AuthService:
             tokens = self._issue(repo, principal, new_id(), client)
         return LoginResult(user.id, tokens)
 
+    async def identifier_key(self, identifier: str) -> str:
+        """One key for every spelling that finds the same account, for rate limits."""
+        async with self._db.transaction() as session:
+            return await IdentityRepository(session).fold_identifier(identifier)
+
     async def refresh(self, refresh_token: str, client: ClientInfo) -> IssuedTokens:
         async with self._db.transaction() as session:
             repo = IdentityRepository(session)

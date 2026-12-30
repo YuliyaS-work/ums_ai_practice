@@ -5,7 +5,17 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 
+import idna
+
 from app.services.ports.email_sender import Email, EmailDeliveryError
+
+
+def _ascii_domain(address: str) -> str:
+    """Punycode, so that a server without SMTPUTF8 can still deliver."""
+    local, _, domain = address.rpartition("@")
+    if domain.isascii():
+        return address
+    return f"{local}@{idna.encode(domain, uts46=True).decode()}"
 
 
 class SmtpEmailSender:
@@ -27,13 +37,13 @@ class SmtpEmailSender:
     async def send(self, email: Email) -> None:
         try:
             await asyncio.to_thread(self._send, email)
-        except OSError as err:  # smtplib.SMTPException is a subclass
+        except (OSError, idna.IDNAError) as err:  # smtplib.SMTPException is an OSError
             raise EmailDeliveryError(type(err).__name__) from None
 
     def _send(self, email: Email) -> None:
         message = EmailMessage()
         message["From"] = self._from
-        message["To"] = email.to
+        message["To"] = _ascii_domain(email.to)
         message["Subject"] = email.subject
         message.set_content(email.body)
         with smtplib.SMTP(self._host, self._port, timeout=self._timeout) as server:

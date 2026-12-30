@@ -15,36 +15,49 @@ from app.api.v1.identity.schemas import (
     TokenPair,
     VerifyEmailRequest,
 )
+from app.bootstrap import Container
 from app.repositories.identity_repo import Principal
+from app.services.auth_service import ClientInfo
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+async def _limit_by_ip_and_identifier(
+    container: Container,
+    client: ClientInfo,
+    identifier: str,
+    *,
+    scope: str,
+    per_ip: str,
+    per_identifier: str,
+) -> None:
+    await container.limiter.check(per_ip, f"{scope}-ip", client.ip or "unknown", fail_closed=True)
+    # After the per-IP check: building the key costs a database query.
+    key = await container.auth.identifier_key(identifier)
+    await container.limiter.check(per_identifier, f"{scope}-id", key, fail_closed=True)
+
+
 async def limit_login(payload: LoginRequest, container: ContainerDep, client: ClientDep) -> None:
-    settings = container.settings
-    await container.limiter.check(
-        settings.login_limit_per_ip, "login-ip", client.ip or "unknown", fail_closed=True
-    )
-    await container.limiter.check(
-        settings.login_limit_per_identifier,
-        "login-id",
-        payload.identifier.lower(),
-        fail_closed=True,
+    await _limit_by_ip_and_identifier(
+        container,
+        client,
+        payload.identifier,
+        scope="login",
+        per_ip=container.settings.login_limit_per_ip,
+        per_identifier=container.settings.login_limit_per_identifier,
     )
 
 
 async def limit_reset_request(
     payload: PasswordResetRequest, container: ContainerDep, client: ClientDep
 ) -> None:
-    settings = container.settings
-    await container.limiter.check(
-        settings.reset_limit_per_ip, "reset-ip", client.ip or "unknown", fail_closed=True
-    )
-    await container.limiter.check(
-        settings.reset_limit_per_identifier,
-        "reset-id",
-        payload.identifier.lower(),
-        fail_closed=True,
+    await _limit_by_ip_and_identifier(
+        container,
+        client,
+        payload.identifier,
+        scope="reset",
+        per_ip=container.settings.reset_limit_per_ip,
+        per_identifier=container.settings.reset_limit_per_identifier,
     )
 
 

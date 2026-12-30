@@ -10,7 +10,7 @@ from app.core.enums import Role, UserStatus
 from app.core.rate_limit import RateLimiter
 from app.models.admin import AuditAction, AuditLog
 from tests.factories import Account, create_user, sign_in
-from tests.support import PASSWORD, FakeClock, silent_redis
+from tests.support import PASSWORD, FakeClock, new_password, silent_redis
 
 LOGIN = "/api/v1/auth/login"
 REFRESH = "/api/v1/auth/refresh"
@@ -142,6 +142,17 @@ async def test_login_limit_per_identifier(client: httpx.AsyncClient) -> None:
     response = await client.post(LOGIN, json=body("WHO@example.com"))
     assert (response.status_code, code(response)) == (429, "RATE_LIMITED")
     assert int(response.headers["Retry-After"]) >= 1
+
+
+async def test_another_spelling_of_an_identifier_shares_its_limit(
+    client: httpx.AsyncClient,
+) -> None:
+    # The database reads U+0130 as "i", so both spellings find the same account.
+    wrong = {"identifier": "nina@example.com", "password": new_password()}
+    for _ in range(5):
+        await client.post(LOGIN, json=wrong)
+    response = await client.post(LOGIN, json=wrong | {"identifier": "n\u0130na@example.com"})
+    assert response.status_code == 429
 
 
 async def test_login_limit_per_ip(client: httpx.AsyncClient) -> None:

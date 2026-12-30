@@ -101,4 +101,43 @@ def test_a_local_mail_server_needs_no_encryption(host: str) -> None:
 def test_a_remote_mail_server_requires_encryption() -> None:
     with pytest.raises(ValueError, match="UMS_SMTP_STARTTLS"):
         settings(smtp_host="mail.example.com")
-    assert settings(smtp_host="mail.example.com", smtp_starttls=True).smtp_starttls
+    remote = remote_mail_settings()
+    assert remote.smtp_starttls
+
+
+def remote_mail_settings(**overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "smtp_host": "mail.example.com",
+        "smtp_starttls": True,
+        "app_base_url": "https://app.example.com",
+        **overrides,
+    }
+    return settings(**values)
+
+
+@pytest.mark.parametrize(
+    "url", ["http://app.example.com", "ftp://localhost", "localhost:3000", "https://"]
+)
+def test_links_to_another_host_require_https(url: str) -> None:
+    with pytest.raises(ValueError, match="UMS_APP_BASE_URL"):
+        settings(app_base_url=url)
+
+
+@pytest.mark.parametrize("url", ["http://localhost:3000", "https://127.0.0.1", "http://[::1]:80"])
+def test_a_remote_mail_server_refuses_local_links(url: str) -> None:
+    assert settings(app_base_url=url).app_base_url == url
+    with pytest.raises(ValueError, match="UMS_APP_BASE_URL"):
+        remote_mail_settings(app_base_url=url)
+
+
+@pytest.mark.parametrize("given", ["smtp_username", "smtp_password"])
+def test_mail_credentials_come_in_pairs(given: str) -> None:
+    with pytest.raises(ValueError, match="UMS_SMTP_USERNAME"):
+        settings(**{given: secrets.token_urlsafe(16)})
+
+
+async def test_a_non_ascii_domain_is_sent_as_punycode() -> None:
+    message = Email(to="ann@ex\u00e4mple.com", subject="Hello", body="Body text\n")
+    await SmtpEmailSender("localhost", 1025, "no-reply@example.com").send(message)
+    [sent] = FakeSMTP.instances[0].sent
+    assert sent["To"] == "ann@xn--exmple-cua.com"

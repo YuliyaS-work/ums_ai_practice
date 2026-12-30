@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,10 +44,21 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
 
     @model_validator(mode="after")
-    def encrypted_mail_unless_local(self) -> "Settings":
-        """Emails carry one-time links, which must not cross a network in clear text."""
-        if self.smtp_host not in LOCAL_HOSTS and not self.smtp_starttls:
+    def safe_email_links(self) -> "Settings":
+        """Emails carry one-time links, which must work and must not cross a network in clear
+        text, neither in the message nor when the page is opened."""
+        remote_smtp = self.smtp_host not in LOCAL_HOSTS
+        if remote_smtp and not self.smtp_starttls:
             raise ValueError("UMS_SMTP_STARTTLS must be true for a remote SMTP server")
+        base = urlsplit(self.app_base_url)
+        local_base = base.hostname in LOCAL_HOSTS
+        schemes = ("http", "https") if local_base else ("https",)
+        if not base.hostname or base.scheme not in schemes:
+            raise ValueError("UMS_APP_BASE_URL must be an https URL unless its host is local")
+        if remote_smtp and local_base:
+            raise ValueError("UMS_APP_BASE_URL must not be local with a remote SMTP server")
+        if bool(self.smtp_username) != bool(self.smtp_password):
+            raise ValueError("Set UMS_SMTP_USERNAME and UMS_SMTP_PASSWORD together, or neither")
         return self
 
 

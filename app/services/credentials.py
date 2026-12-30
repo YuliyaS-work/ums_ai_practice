@@ -23,6 +23,7 @@ async def replace_password(
     """The caller holds the user row lock, so no login can slip in with the old password."""
     user.password_hash = password_hash
     user.must_change_password = False
+    user.password_changed_at = at
     await repo.flush()  # the row changes before sessions are revoked
     await repo.revoke_user_sessions(user.id, at)
     await repo.consume_one_time_tokens(user.id, PASSWORD_TOKEN_KINDS, at)

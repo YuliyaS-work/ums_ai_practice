@@ -1,5 +1,6 @@
 """Delivery is at-least-once: a repeated job sends a second, equally valid link."""
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -8,7 +9,12 @@ from app.jobs.retry import resilient
 
 
 async def _send(ctx: dict[str, Any], kind: OneTimeTokenKind, payload: dict[str, str]) -> None:
-    await ctx["container"].mail.send(kind, UUID(payload["user_id"]))
+    requested_at = payload.get("requested_at")
+    await ctx["container"].mail.send(
+        kind,
+        UUID(payload["user_id"]),
+        requested_at=datetime.fromisoformat(requested_at) if requested_at else None,
+    )
 
 
 @resilient

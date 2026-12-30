@@ -28,11 +28,11 @@ Mailpit catches everything; read it at <http://localhost:8025>.
 
 | Setting | Default | Meaning |
 |:---|:---|:---|
-| `UMS_APP_BASE_URL` | `http://localhost:3000` | Client application that serves `/set-password`, `/reset-password`, `/verify-email` |
+| `UMS_APP_BASE_URL` | `http://localhost:3000` | Client application that serves `/set-password`, `/reset-password`, `/verify-email`. Must be `https` unless the host is local, and must not be local with a remote SMTP server |
 | `UMS_EMAIL_FROM` | `no-reply@ums.localhost` | Sender address |
 | `UMS_SMTP_HOST`, `UMS_SMTP_PORT` | `localhost`, `1025` | SMTP server |
 | `UMS_SMTP_STARTTLS` | `false` | Must be `true` for any host that is not local |
-| `UMS_SMTP_USERNAME`, `UMS_SMTP_PASSWORD` | unset | Credentials, if the server needs them |
+| `UMS_SMTP_USERNAME`, `UMS_SMTP_PASSWORD` | unset | Credentials, if the server needs them. Set both or neither |
 
 ## Checks
 

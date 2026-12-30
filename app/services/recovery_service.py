@@ -39,10 +39,16 @@ class RecoveryService:
         """Silent whether or not anything is sent. Usernames have no address to send to."""
         if "@" not in identifier:
             return
+        requested_at = self._clock.now()
         async with self._db.transaction() as session:
             user = await IdentityRepository(session).get_user_by_identifier(identifier)
             if user is not None and can_set_password(user):
-                await queue_mail(session, OneTimeTokenKind.PASSWORD_RESET, user.id)
+                await queue_mail(
+                    session,
+                    OneTimeTokenKind.PASSWORD_RESET,
+                    user.id,
+                    requested_at=requested_at,
+                )
 
     async def confirm_password_reset(
         self, token: str, new_password: str, client: ClientInfo

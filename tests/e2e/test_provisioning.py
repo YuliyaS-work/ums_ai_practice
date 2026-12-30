@@ -134,3 +134,16 @@ async def test_invalid_input_is_rejected(
     response = await client.post(TRAINERS, json=request_body(**{field: value}), headers=headers)
     assert response.status_code == 422
     assert response.json()["error"]["details"]["fields"][0]["field"] == field
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [("j\u00f6rg@example.com", 422), ("joerg@ex\u00e4mple.com", 201)],
+    ids=["local-part", "domain"],
+)
+async def test_only_an_address_that_can_be_mailed_is_provisioned(
+    client: httpx.AsyncClient, container: Container, email: str, expected: int
+) -> None:
+    headers = await admin_headers(client, container)
+    response = await client.post(TRAINERS, json=request_body(email=email), headers=headers)
+    assert response.status_code == expected, response.text

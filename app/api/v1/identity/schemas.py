@@ -1,7 +1,15 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+)
 
 from app.core.enums import Role, UserStatus
 
@@ -35,7 +43,14 @@ class RefreshRequest(RequestModel):
     refresh_token: str = Field(min_length=20, max_length=200)
 
 
-Email = Annotated[EmailStr, Field(max_length=254)]
+def _deliverable(email: str) -> str:
+    # A non-ASCII domain can be sent as punycode. A local part has no such form.
+    if not email.rpartition("@")[0].isascii():
+        raise ValueError("The part before @ must use ASCII characters only")
+    return email
+
+
+Email = Annotated[EmailStr, Field(max_length=254), AfterValidator(_deliverable)]
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 Phone = Annotated[str, Field(pattern=r"^\+[1-9]\d{6,14}$")]
 Slug = Annotated[str, Field(min_length=3, max_length=63, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]

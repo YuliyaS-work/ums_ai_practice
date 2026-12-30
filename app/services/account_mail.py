@@ -1,11 +1,11 @@
 """One-time links sent by email: trainer setup, password reset, and email verification.
 
 Only a token's hash is stored, so the job that sends the email is also the one that creates the
-token. The queued payload carries a user id and nothing else.
+token. The queued payload carries a user id and, for a reset, the time it was requested.
 """
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,9 +73,25 @@ def _still_wanted(user: User, kind: OneTimeTokenKind) -> bool:
     return user.status is UserStatus.ACTIVE and not user.is_email_verified
 
 
-async def queue_mail(session: AsyncSession, kind: OneTimeTokenKind, user_id: UUID) -> None:
+def _overtaken(user: User, kind: OneTimeTokenKind, requested_at: datetime | None) -> bool:
+    """A password change cancels resets asked for before it, including ones still queued."""
+    if kind is not OneTimeTokenKind.PASSWORD_RESET or user.password_changed_at is None:
+        return False
+    return requested_at is None or requested_at <= user.password_changed_at
+
+
+async def queue_mail(
+    session: AsyncSession,
+    kind: OneTimeTokenKind,
+    user_id: UUID,
+    *,
+    requested_at: datetime | None = None,
+) -> None:
     """Call inside the transaction of the change that calls for the email."""
-    await add_job(session, QueueName.DEFAULT, JOB_FOR_KIND[kind], {"user_id": str(user_id)})
+    payload = {"user_id": str(user_id)}
+    if requested_at is not None:
+        payload["requested_at"] = requested_at.isoformat()
+    await add_job(session, QueueName.DEFAULT, JOB_FOR_KIND[kind], payload)
 
 
 class AccountMail:
@@ -85,14 +101,19 @@ class AccountMail:
         self._db, self._tokens, self._sender, self._clock = db, tokens, sender, clock
         self._base_url = base_url.rstrip("/")
 
-    async def send(self, kind: OneTimeTokenKind, user_id: UUID) -> None:
+    async def send(
+        self, kind: OneTimeTokenKind, user_id: UUID, *, requested_at: datetime | None = None
+    ) -> None:
         """A retry issues a fresh token. Earlier ones stay valid until one of them is used."""
         template = TEMPLATES[kind]
         token = self._tokens.new_opaque_token()
         async with self._db.transaction() as session:
             repo = IdentityRepository(session)
-            user = await repo.get_user(user_id)
+            # Locked, so that a password change cannot commit between this check and the insert.
+            user = await repo.lock_user(user_id)
             if user is None or user.email is None or not _still_wanted(user, kind):
+                return
+            if _overtaken(user, kind, requested_at):
                 return
             repo.add(
                 OneTimeToken(

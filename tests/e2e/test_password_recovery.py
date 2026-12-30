@@ -90,7 +90,8 @@ async def test_the_answer_does_not_reveal_whether_an_account_exists(
     responses = [await client.post(REQUEST, json={"identifier": i}) for i in identifiers]
 
     assert {(r.status_code, r.content) for r in responses} == {(202, b"")}
-    assert await queued_jobs(container) == [("send_password_reset", {"user_id": str(account.id)})]
+    [(job, payload)] = await queued_jobs(container)
+    assert (job, payload["user_id"]) == ("send_password_reset", str(account.id))
 
 
 async def test_a_token_works_once(
@@ -267,6 +268,56 @@ async def test_requests_are_limited_per_identifier(client: httpx.AsyncClient) ->
     body = {"identifier": "who@example.com"}
     statuses = [(await client.post(REQUEST, json=body)).status_code for _ in range(6)]
     assert statuses == [202] * 5 + [429]
+
+
+async def test_another_spelling_of_an_address_shares_its_limit(
+    client: httpx.AsyncClient,
+) -> None:
+    # The database reads U+0130 as "i", so both spellings find the same account.
+    for _ in range(5):
+        await client.post(REQUEST, json={"identifier": "nina@example.com"})
+    response = await client.post(REQUEST, json={"identifier": "n\u0130na@example.com"})
+    assert response.status_code == 429
+
+
+async def test_a_reset_queued_before_a_password_change_sends_nothing(
+    client: httpx.AsyncClient,
+    container: Container,
+    mailbox: FakeEmailSender,
+    clock: FakeClock,
+) -> None:
+    account = await create_user(container, Role.PLAYER)
+    token = await emailed_token(client, container, mailbox, account)
+    await client.post(REQUEST, json={"identifier": account.email})
+    clock.advance(seconds=1)
+    await client.post(CONFIRM, json=confirm_body(token, new_password()))
+
+    await run_email_jobs(container)
+
+    assert len(mailbox.sent) == 1
+    clock.advance(seconds=1)
+    await emailed_token(client, container, mailbox, account)  # a later request still works
+    assert len(mailbox.sent) == 2
+
+
+async def test_a_reset_job_waits_for_a_password_change_in_progress(
+    client: httpx.AsyncClient, container: Container, mailbox: FakeEmailSender
+) -> None:
+    account = await create_user(container, Role.PLAYER)
+    token = await emailed_token(client, container, mailbox, account)
+    requested_at = container.clock.now()
+    async with container.db.transaction():
+        await container.recovery.confirm_password_reset(token, new_password(), ClientInfo())
+        job = asyncio.create_task(
+            container.mail.send(
+                OneTimeTokenKind.PASSWORD_RESET, account.id, requested_at=requested_at
+            ),
+            context=contextvars.Context(),
+        )
+        await asyncio.sleep(0.5)
+        assert not job.done()
+    await job
+    assert len(mailbox.sent) == 1
 
 
 @pytest.mark.parametrize(

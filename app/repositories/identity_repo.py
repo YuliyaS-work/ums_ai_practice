@@ -54,6 +54,11 @@ class IdentityRepository:
         column = User.email if "@" in identifier else User.username
         return await self._s.scalar(select(User).where(column == identifier))
 
+    async def fold_identifier(self, identifier: str) -> str:
+        """Lower-cased by the database, as `citext` compares. Python's `lower()` differs."""
+        folded: str = (await self._s.execute(select(func.lower(identifier)))).scalar_one()
+        return folded
+
     async def get_profile(self, user_id: UUID) -> Profile | None:
         return await self._s.get(Profile, user_id)
 
