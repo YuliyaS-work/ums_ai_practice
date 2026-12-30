@@ -156,13 +156,20 @@ async def trainer_scope(
     return TrainerScope(principal.trainer_id)
 
 
-async def coach_scope(
-    principal: Annotated[Principal, Depends(require(Caller.COACH))],
-) -> CoachScope:
+def coach_scope_of(principal: Principal) -> CoachScope:
+    """For coach routes, and for routes that coaches share with others."""
+    if not principal.is_email_verified:
+        raise PermissionDeniedError("EMAIL_NOT_VERIFIED", "Verify your email first")
     # Read from the database, so a deactivated coach loses access before the token expires.
     if principal.trainer_id is None:
         raise NotFoundError()
     return CoachScope(principal.trainer_id, principal.user_id)
+
+
+async def coach_scope(
+    principal: Annotated[Principal, Depends(require(Caller.COACH))],
+) -> CoachScope:
+    return coach_scope_of(principal)
 
 
 def player_scope(*callers: Caller) -> Callable[..., Awaitable[PlayerScope]]:

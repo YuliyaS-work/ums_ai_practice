@@ -99,6 +99,15 @@ async def test_deactivated_coach_loses_the_coach_scope(probe: Probe) -> None:
     assert (await get(probe, "/probe/coach", coach)).status_code == 404
 
 
+async def test_unverified_coach_is_refused_the_coach_scope(probe: Probe) -> None:
+    _, container = probe
+    trainer = await create_trainer(container)
+    coach = await create_coach(container, trainer.id, verified=False)
+    response = await get(probe, "/probe/coach", coach)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "EMAIL_NOT_VERIFIED"
+
+
 @pytest.mark.parametrize("status", [UserStatus.PENDING, UserStatus.INACTIVE, UserStatus.DELETED])
 async def test_coach_loses_the_coach_scope_when_the_trainer_is_not_active(
     probe: Probe, status: UserStatus

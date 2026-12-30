@@ -71,8 +71,10 @@ async def create_trainer(container: Container, **kwargs: object) -> Account:
     return trainer
 
 
-async def create_coach(container: Container, trainer_id: UUID, *, active: bool = True) -> Account:
-    coach = await create_user(container, Role.COACH)
+async def create_coach(
+    container: Container, trainer_id: UUID, *, active: bool = True, verified: bool = True
+) -> Account:
+    coach = await create_user(container, Role.COACH, verified=verified)
     async with container.db.transaction() as session:
         session.add(CoachProfile(user_id=coach.id, trainer_id=trainer_id, is_active=active))
     return coach
