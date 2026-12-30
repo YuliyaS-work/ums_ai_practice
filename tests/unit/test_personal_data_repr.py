@@ -2,10 +2,13 @@
 
 from datetime import date
 
+from app.api.v1.identity.schemas import ChildLoginRequest, DenyRequest
 from app.core.enums import Gender
 from app.core.ids import new_id
+from app.core.logging import redact
 from app.services.dependent_service import DependentView, ProfileRef
 from app.services.registration_service import Registration
+from tests.support import new_password
 
 
 def test_reprs_hide_names_birth_dates_and_contacts() -> None:
@@ -22,3 +25,16 @@ def test_reprs_hide_names_birth_dates_and_contacts() -> None:
 
     for secret in ("Zelda", "Quill", "2015", "female", "North", "77'", "Ora'", "+100200"):
         assert secret not in printed
+
+
+def test_request_bodies_and_logs_hide_child_data() -> None:
+    printed = repr(
+        [
+            ChildLoginRequest(username="zelda_q", password=new_password()),
+            DenyRequest(parent_note="Zelda is grounded"),
+        ]
+    )
+    logged = redact(None, "info", {"parent_note": "Zelda is grounded"})
+
+    assert "zelda" not in printed.lower()
+    assert logged == {"parent_note": "[redacted]"}

@@ -1,9 +1,13 @@
 from uuid import UUID
 
+import pytest
+from sqlalchemy import update
+
 from app.bootstrap import Container
-from app.core.enums import ApprovalStatus, ApprovalSubject
+from app.core.enums import ApprovalStatus, ApprovalSubject, LinkStatus
 from app.core.ids import new_id
-from app.models.identity import PurchaseApproval
+from app.models.identity import PlayerProfile, PurchaseApproval, TrainerPlayerLink, User
+from tests.e2e.test_registration import static_link
 from tests.factories import Family, family
 from tests.fakes import FakeEmailSender, FakeExecutor
 from tests.jobs import queued_jobs, run_email_jobs
@@ -85,3 +89,47 @@ async def test_expiry_touches_only_overdue_pending_requests(
     assert early is ApprovalStatus.PENDING
     assert (late.status, late.responded_at) == (ApprovalStatus.EXPIRED, None)
     assert (await approval_row(bare_container, approved)).status is ApprovalStatus.APPROVED
+
+
+@pytest.mark.parametrize("kind", ["approval", "blocked_link"])
+async def test_an_unverified_parent_is_not_told_the_childs_name(
+    bare_container: Container, mailbox: FakeEmailSender, kind: str
+) -> None:
+    f = await family(bare_container)
+    async with bare_container.db.transaction() as session:
+        (await session.get_one(User, f.parent.id)).is_email_verified = False
+    if kind == "approval":
+        await ask(bare_container, f)
+        await run_email_jobs(bare_container)
+    else:
+        link = await static_link(bare_container, f.trainer.id)
+        await bare_container.notifications.share_link_blocked(f.child_profile_id, link.id)
+
+    [email] = mailbox.sent
+    assert email.body.startswith("Your child ")
+    assert "Player" not in email.body
+
+
+@pytest.mark.parametrize("change", ["child_removed", "link_inactive", "expired"])
+async def test_a_request_the_parent_cannot_see_sends_nothing(
+    bare_container: Container, mailbox: FakeEmailSender, clock: FakeClock, change: str
+) -> None:
+    f = await family(bare_container)
+    await ask(bare_container, f)
+    if change == "expired":
+        clock.advance(hours=48)
+    else:
+        async with bare_container.db.transaction() as session:
+            if change == "child_removed":
+                profile = await session.get_one(PlayerProfile, f.child_profile_id)
+                profile.deleted_at = clock.now()
+            else:
+                await session.execute(
+                    update(TrainerPlayerLink)
+                    .where(TrainerPlayerLink.player_profile_id == f.child_profile_id)
+                    .values(status=LinkStatus.INACTIVE)
+                )
+
+    await run_email_jobs(bare_container)
+
+    assert mailbox.sent == []

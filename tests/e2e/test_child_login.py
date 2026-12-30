@@ -1,11 +1,14 @@
+import asyncio
 import secrets
 from uuid import UUID
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from app.bootstrap import Container
+from app.core.enums import UserStatus
 from app.models.admin import AuditLog
+from app.models.identity import User
 from tests.e2e.test_dependents import PLAYERS, kid, parent
 from tests.support import new_password, new_username
 
@@ -155,3 +158,58 @@ async def test_audit_rows_hold_no_username_or_password(
     ]
     assert all(isinstance(row.subject_id, UUID) for row in rows)
     assert [row.details for row in rows] == [{"via": "parent"}] * 3
+
+
+async def test_a_deleted_login_is_not_restored(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    _, _, auth = await parent(client, container)
+    url = await add_child(client, auth)
+    name, password = new_username(), new_password()
+    await put_login(client, url, auth, name, password)
+    async with container.db.transaction() as session:
+        await session.execute(
+            update(User).where(User.username == name).values(status=UserStatus.DELETED)
+        )
+
+    got = await put_login(client, url, auth, new_username(), new_password())
+
+    assert (got.status_code, got.json()["error"]["code"]) == (409, "LOGIN_DELETED")
+    async with container.db.transaction() as session:
+        user = await session.scalar(select(User).where(User.username == name))
+    assert user and user.status is UserStatus.DELETED
+
+
+async def test_setting_a_login_is_limited_per_parent(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    _, _, auth = await parent(client, container)
+    url = await add_child(client, auth)
+    name, password = new_username(), new_password()
+
+    got = [await put_login(client, url, auth, name, password) for _ in range(6)]
+    _, _, other = await parent(client, container)
+    theirs = await put_login(
+        client, await add_child(client, other), other, new_username(), new_password()
+    )
+
+    assert [r.status_code for r in got] == [200] * 5 + [429]
+    assert got[-1].headers["Retry-After"]
+    assert theirs.status_code == 200
+
+
+async def test_parallel_first_logins_make_one_account(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    _, _, auth = await parent(client, container)
+    url = await add_child(client, auth)
+    name, password = new_username(), new_password()
+    count = select(func.count()).select_from(User)
+    async with container.db.transaction() as session:
+        before = await session.scalar(count)
+
+    got = await asyncio.gather(*(put_login(client, url, auth, name, password) for _ in range(5)))
+
+    assert [r.status_code for r in got] == [200] * 5
+    async with container.db.transaction() as session:
+        assert await session.scalar(count) == (before or 0) + 1

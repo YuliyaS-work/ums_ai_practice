@@ -24,5 +24,6 @@ class ApprovalExecutor(Protocol):
 
     async def execute(self, purchase: Purchase) -> None:
         """Runs inside the approval transaction: database work only. Raise an AppError to
-        refuse; the approval then stays pending."""
+        refuse; the approval then stays pending. It must refuse a purchase that already
+        exists: the child may have completed it without this approval."""
         ...

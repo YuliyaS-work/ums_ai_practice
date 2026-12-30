@@ -235,7 +235,7 @@ Username = Annotated[
 
 
 class ChildLoginRequest(RequestModel):
-    username: Username
+    username: Username = Field(repr=False)
     password: SuppliedPassword
 
 
@@ -315,7 +315,7 @@ class ApprovalResponse(ResponseModel):
 
 
 class DenyRequest(RequestModel):
-    parent_note: str | None = Field(default=None, max_length=500)
+    parent_note: str | None = Field(default=None, max_length=500, repr=False)
 
 
 class AvailabilityWindowModel(RequestModel):

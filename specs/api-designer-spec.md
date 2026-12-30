@@ -693,7 +693,7 @@ caller; anything else, including the caller's own profile, is `404`.
 | `DELETE /me/players/{id}` | - | `204` **(proposed)** | `409 ACTIVE_COMMITMENTS` |
 | `POST /me/players/{id}/trainers` | `AddTrainerRequest` | `201` or `200 TrainerLinkOut` | `404` trainer id |
 | `DELETE /me/players/{id}/trainers/{trainer_id}` | - | `204` | `404`, `409 ACTIVE_COMMITMENTS` (`details.rsvp_ids`) |
-| `PUT /me/players/{id}/login` | `ChildLoginRequest` | `200 ChildLoginOut` | `409 USERNAME_TAKEN`, `422 WEAK_PASSWORD` |
+| `PUT /me/players/{id}/login` | `ChildLoginRequest` | `200 ChildLoginOut` | `409 USERNAME_TAKEN`, `409 LOGIN_DELETED`, `422 WEAK_PASSWORD`, `429` |
 | `DELETE /me/players/{id}/login` | - | `204` | - |
 | `GET /me/players/{id}/availability` | - | `200 AvailabilityResponse` | - |
 | `PUT /me/players/{id}/availability` | `AvailabilityRequest` | `200 AvailabilityResponse` | `422 OVERLAPPING_WINDOWS` |
@@ -706,7 +706,8 @@ caller; anything else, including the caller's own profile, is `404`.
 - **Trainer ids** in `trainer_ids` and `AddTrainerRequest` must already be linked to the parent. Adding
   an inactive link reactivates it. A new trainer is joined by redeeming their link.
 - **Child login `PUT`** creates, renames, resets, or reactivates. A reset or rename revokes all refresh
-  tokens; an issued access token lives up to 15 minutes.
+  tokens; an issued access token lives up to 15 minutes. A deleted login is never restored:
+  `409 LOGIN_DELETED`. Limit: 5/min per parent.
 - **Child login `DELETE`** deactivates the user and keeps `login_user_id`; repeating it, or deleting a
   login never made, is `204`. The access token also stops at the next request. Pending approvals and
   availability stay. Neither call sends email.
@@ -714,8 +715,12 @@ caller; anything else, including the caller's own profile, is `404`.
   profile. It is not GDPR erasure.
 - **Approvals** list returns `pending`, unexpired requests only. A request of a removed child or trainer
   link is hidden, is `404`, and expires on schedule. Asking again for a purchase that is still pending
-  returns the same approval. The parent is emailed about a new request; **nothing is sent about the
-  decision** (architecture R21).
+  returns the same approval if the amount is the same. A changed amount, or a switch between USD and
+  tokens, closes it (`expired`) and creates a new one. If the request is no longer needed (tokens with
+  the approval toggle off), asking again closes it and no approval is created.
+- **Approval emails:** the parent is emailed about a new request, unless by then they can no longer see
+  it or it has expired. An unverified address is not told the child's name, here or in the blocked
+  ShareLink email. **Nothing is sent about the decision** (architecture R21).
 - **`checkout_url`** stays `null` until a purchasing domain can start a payment.
 - **Approve** errors: `404`, `403 EMAIL_NOT_VERIFIED`, `409 APPROVAL_NOT_PENDING`,
   `409 IDEMPOTENCY_KEY_REUSED`, `409 REQUEST_IN_PROGRESS` (with `Retry-After`), `402` or `409` passed

@@ -7,10 +7,12 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.bootstrap import Container
-from app.core.enums import ApprovalSubject, LinkStatus, Role
+from app.core.enums import ApprovalStatus, ApprovalSubject, LinkStatus, Role
 from app.core.errors import ConflictError, NotFoundError
 from app.core.ids import new_id
 from app.models.identity import PlayerProfile, PurchaseApproval, TrainerPlayerLink, User
+from app.services.approval_service import ApprovalView
+from app.services.ports.approvals import Purchase
 from tests.factories import (
     Family,
     create_coach,
@@ -340,3 +342,120 @@ async def test_the_list_pages_by_cursor(client: httpx.AsyncClient, container: Co
 
     assert [i["id"] for i in first["items"] + second["items"]] == made
     assert second["has_more"] is False
+
+
+async def set_token_toggle(container: Container, profile_id: UUID, *, required: bool) -> None:
+    async with container.db.transaction() as session:
+        profile = await session.get_one(PlayerProfile, profile_id)
+        profile.token_spend_requires_approval = required
+
+
+async def status_of(container: Container, approval_id: UUID) -> ApprovalStatus:
+    async with container.db.transaction() as session:
+        return (await session.get_one(PurchaseApproval, approval_id)).status
+
+
+async def test_turning_the_toggle_off_closes_the_open_request(container: Container) -> None:
+    f = await family(container)
+    fake = fake_executor(container)
+    subject = new_id()
+    pending = await ask(container, f, subject, token_amount=3)
+    await set_token_toggle(container, f.child_profile_id, required=False)
+
+    again = await container.approvals.request(
+        f.child.id, f.trainer.id, ApprovalSubject.EVENT_RSVP, subject, token_amount=3
+    )
+
+    assert again is None
+    assert await status_of(container, pending) is ApprovalStatus.EXPIRED
+    with pytest.raises(ConflictError):
+        await container.approvals.approve(f.parent.id, f.trainer.id, pending)
+    assert fake.done == []
+
+
+@pytest.mark.parametrize("new_amount", [{"amount_cents": 900}, {"token_amount": 3}])
+async def test_asking_at_another_price_replaces_the_request(
+    container: Container, new_amount: dict[str, int]
+) -> None:
+    f = await family(container)
+    fake = fake_executor(container)
+    subject = new_id()
+    old = await ask(container, f, subject, amount_cents=500)
+
+    new = await ask(container, f, subject, **new_amount)
+
+    assert new != old
+    assert await status_of(container, old) is ApprovalStatus.EXPIRED
+    await container.approvals.approve(f.parent.id, f.trainer.id, new)
+    [purchase] = fake.done
+    assert (purchase.amount_cents, purchase.token_amount) == (
+        new_amount.get("amount_cents"),
+        new_amount.get("token_amount"),
+    )
+
+
+class GatedExecutor(FakeExecutor):
+    """Waits inside the approval transaction until released."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered, self.release = asyncio.Event(), asyncio.Event()
+
+    async def execute(self, purchase: Purchase) -> None:
+        self.entered.set()
+        await self.release.wait()
+        await super().execute(purchase)
+
+
+@pytest.mark.parametrize("rival", ["deny", "expire"])
+async def test_an_approval_in_progress_beats_a_later_deny_or_expiry(
+    container: Container, clock: FakeClock, rival: str
+) -> None:
+    f = await family(container)
+    gate = GatedExecutor()
+    container.approvals.executors[ApprovalSubject.EVENT_RSVP] = gate
+    approval = await ask(container, f)
+    approving = asyncio.create_task(
+        container.approvals.approve(f.parent.id, f.trainer.id, approval)
+    )
+    await asyncio.wait_for(gate.entered.wait(), 5)
+
+    other: asyncio.Task[object]
+    if rival == "expire":
+        clock.advance(hours=48)
+        other = asyncio.create_task(container.approvals.expire())
+    else:
+        other = asyncio.create_task(
+            container.approvals.deny(f.parent.id, f.trainer.id, approval, None)
+        )
+    await asyncio.sleep(0.2)
+    blocked = not other.done()
+    gate.release.set()
+    approved, outcome = await asyncio.gather(approving, other, return_exceptions=True)
+
+    assert blocked
+    assert not isinstance(approved, BaseException)
+    assert isinstance(outcome, ConflictError) if rival == "deny" else outcome is None
+    assert await status_of(container, approval) is ApprovalStatus.APPROVED
+    assert len(gate.done) == 1
+
+
+@pytest.mark.parametrize("first", ["approve", "deny"])
+async def test_approve_and_deny_at_once_have_one_outcome(container: Container, first: str) -> None:
+    f = await family(container)
+    fake = fake_executor(container)
+    approval = await ask(container, f)
+    calls = [
+        container.approvals.approve(f.parent.id, f.trainer.id, approval),
+        container.approvals.deny(f.parent.id, f.trainer.id, approval, None),
+    ]
+    if first == "deny":
+        calls.reverse()
+
+    got = await asyncio.gather(*calls, return_exceptions=True)
+
+    [won] = [r for r in got if isinstance(r, ApprovalView)]
+    [lost] = [r for r in got if not isinstance(r, ApprovalView)]
+    assert isinstance(lost, ConflictError)
+    assert await status_of(container, approval) is won.status
+    assert len(fake.done) == (won.status is ApprovalStatus.APPROVED)

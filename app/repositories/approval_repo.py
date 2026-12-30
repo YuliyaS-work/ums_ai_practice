@@ -29,6 +29,18 @@ class ApprovalRepository:
             query = query.where(PurchaseApproval.id > after)
         return list(await self._s.scalars(query.order_by(PurchaseApproval.id).limit(limit + 1)))
 
+    async def open_request(
+        self, parent_id: UUID, trainer_id: UUID, approval_id: UUID, now: datetime
+    ) -> PurchaseApproval | None:
+        """The request, if the parent can still see and decide it."""
+        return await self._s.scalar(
+            self._visible(parent_id, trainer_id).where(
+                PurchaseApproval.id == approval_id,
+                PurchaseApproval.status == ApprovalStatus.PENDING,
+                PurchaseApproval.expires_at > now,
+            )
+        )
+
     async def lock(
         self, parent_id: UUID, trainer_id: UUID, approval_id: UUID
     ) -> PurchaseApproval | None:

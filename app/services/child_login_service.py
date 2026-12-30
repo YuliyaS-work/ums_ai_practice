@@ -115,6 +115,8 @@ class ChildLoginService:
     ) -> User:
         user = await repo.lock_user(user_id)
         assert user  # noqa: S101
+        if user.status is UserStatus.DELETED:
+            raise ConflictError("LOGIN_DELETED", "This login was deleted and cannot be restored")
         user.username, user.status = username, UserStatus.ACTIVE
         await repo.flush()
         await replace_password(repo, user, password_hash, self._clock.now())

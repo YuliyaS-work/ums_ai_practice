@@ -23,6 +23,7 @@ REDACTED_KEYS = frozenset(
         "jwt",
         "last_name",
         "notes",
+        "parent_note",
         "password",
         "password_hash",
         "phone",

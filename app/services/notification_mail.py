@@ -2,17 +2,19 @@
 
 from uuid import UUID
 
-from app.core.enums import ApprovalStatus, UserStatus
+from app.core.clock import Clock
+from app.core.enums import UserStatus
 from app.db.unit_of_work import Database
 from app.models.identity import PlayerProfile, PurchaseApproval, ShareLink
+from app.repositories.approval_repo import ApprovalRepository
 from app.repositories.identity_repo import IdentityRepository
 from app.repositories.share_link_repo import ShareLinkRepository
 from app.services.ports.email_sender import Email, EmailSender
 
 
 class NotificationMail:
-    def __init__(self, db: Database, sender: EmailSender) -> None:
-        self._db, self._sender = db, sender
+    def __init__(self, db: Database, sender: EmailSender, clock: Clock) -> None:
+        self._db, self._sender, self._clock = db, sender, clock
 
     async def welcome(self, user_id: UUID) -> None:
         async with self._db.transaction() as session:
@@ -33,19 +35,22 @@ class NotificationMail:
             name = await ShareLinkRepository(session).business_name(link.trainer_id)
         if parent is None or parent.email is None or parent.status is not UserStatus.ACTIVE:
             return
+        # An unverified address may be a stranger's, so it is not told the child's name.
+        who = child.display_name if parent.is_email_verified else "Your child"
         await self._sender.send(
             Email(
                 to=parent.email,
                 subject="Your child tried to use an invitation",
-                body=f"{child.display_name} opened an invitation from {name}. "
-                "Only you can accept it.\n",
+                body=f"{who} opened an invitation from {name}. Only you can accept it.\n",
             )
         )
 
     async def approval_requested(self, approval_id: UUID) -> None:
         async with self._db.transaction() as session:
             approval = await session.get(PurchaseApproval, approval_id)
-            if approval is None or approval.status is not ApprovalStatus.PENDING:
+            if approval is None or not await ApprovalRepository(session).open_request(
+                approval.parent_user_id, approval.trainer_id, approval_id, self._clock.now()
+            ):
                 return
             child = await session.get(PlayerProfile, approval.player_profile_id)
             parent = await IdentityRepository(session).get_user(approval.parent_user_id)
@@ -53,11 +58,12 @@ class NotificationMail:
             return
         if parent.email is None or parent.status is not UserStatus.ACTIVE:
             return
+        who = child.display_name if parent.is_email_verified else "Your child"
         await self._sender.send(
             Email(
                 to=parent.email,
                 subject="Your child asks you to approve a purchase",
-                body=f"{child.display_name} asks to spend {_amount(approval)}. "
+                body=f"{who} asks to spend {_amount(approval)}. "
                 "Sign in to approve or deny it within 48 hours.\n",
             )
         )

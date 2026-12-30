@@ -117,7 +117,7 @@ def build_container(
         recovery=RecoveryService(db, passwords, tokens, audit, clock),
         share_links=ShareLinkService(db, tokens, clock),
         registration=RegistrationService(db, passwords, tokens, audit, auth, clock),
-        notifications=NotificationMail(db, sender),
+        notifications=NotificationMail(db, sender, clock),
         dependents=DependentService(db, clock),
         child_logins=ChildLoginService(db, passwords, audit, clock),
         approvals=ApprovalService(db, clock),

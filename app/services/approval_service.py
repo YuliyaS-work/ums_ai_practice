@@ -88,7 +88,10 @@ class ApprovalService:
         amount_cents: int | None = None,
         token_amount: int | None = None,
     ) -> UUID | None:
-        """Called by the purchasing domain for a child. None: no approval needed, go ahead."""
+        """Called by the purchasing domain for a child. None: no approval needed, go ahead.
+
+        An open request for the same subject is returned only if it still asks for the same
+        amount. Otherwise it is closed here, so it can never be approved later."""
         async with self._db.transaction() as session:
             players, repo = PlayerRepository(session), ApprovalRepository(session)
             child = await players.parent_of_login(child_user_id)
@@ -98,15 +101,18 @@ class ApprovalService:
             link = await players.link_of(trainer_id, child.id)
             if link is None or link.status is not LinkStatus.ACTIVE:
                 raise NotFoundError()
-            if token_amount is not None and not child.token_spend_requires_approval:
-                return None
+            needed = token_amount is None or child.token_spend_requires_approval
             now = self._clock.now()
             open_one = await repo.pending_for(child.id, subject_type, subject_id)
             if open_one is not None:
-                if open_one.expires_at > now:
+                asked = (open_one.amount_cents, open_one.token_amount)
+                if needed and asked == (amount_cents, token_amount) and open_one.expires_at > now:
                     return open_one.id
+                # Overdue, replaced, or no longer needed.
                 open_one.status = ApprovalStatus.EXPIRED
                 await session.flush()
+            if not needed:
+                return None
             row = PurchaseApproval(
                 id=new_id(),
                 player_profile_id=child.id,

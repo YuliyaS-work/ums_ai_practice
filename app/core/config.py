@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     token_use_limit_per_ip: str = "10/minute"  # noqa: S105
     password_change_limit: str = "5/minute"  # noqa: S105
     verification_resend_limit: str = "5/hour"
+    child_login_limit: str = "5/minute"  # per parent; bounds probing for taken usernames
     register_limit_per_ip: str = "60/hour"  # registration and redemption
     default_limit: str = "300/minute"
 
