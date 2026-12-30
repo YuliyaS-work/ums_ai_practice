@@ -68,6 +68,15 @@ class PlayerRepository:
             select(CoachProfile).where(CoachProfile.user_id == user_id, CoachProfile.is_active)
         )
 
+    async def coach_profile(self, user_id: UUID, trainer_id: UUID) -> CoachProfile | None:
+        """Active or not."""
+        return await self._s.scalar(
+            select(CoachProfile)
+            .where(CoachProfile.user_id == user_id, CoachProfile.trainer_id == trainer_id)
+            .order_by(CoachProfile.is_active.desc(), CoachProfile.joined_at.desc())
+            .limit(1)
+        )
+
     async def dependent(self, owner_id: UUID, profile_id: UUID) -> PlayerProfile | None:
         return await self._s.scalar(
             select(PlayerProfile).where(

@@ -56,10 +56,10 @@ NEW_PLAYER = NEW_COACH | {"birth_date", "gender"}
 class Registration:
     email: str | None = field(default=None, repr=False)
     password: str | None = field(default=None, repr=False)
-    first_name: str | None = None
-    last_name: str | None = None
-    birth_date: date | None = None
-    gender: Gender | None = None
+    first_name: str | None = field(default=None, repr=False)
+    last_name: str | None = field(default=None, repr=False)
+    birth_date: date | None = field(default=None, repr=False)
+    gender: Gender | None = field(default=None, repr=False)
     player_profile_ids: list[UUID] | None = None
 
     def given(self) -> set[str]:
@@ -208,7 +208,8 @@ class RegistrationService:
             # Lock order: coach link, then user, then profiles and links.
             link = await usable_link(links, code, self._clock.now(), lock=True)
             user = await repo.lock_user(user_id)
-            if user is None or user.email is None:
+            # Again, under the lock: the account may have changed since authentication.
+            if user is None or user.email is None or user.status is not UserStatus.ACTIVE:
                 raise NotAuthenticatedError()
             coach = link.kind is ShareLinkKind.COACH_UNIQUE
             if coach:
@@ -264,7 +265,11 @@ class RegistrationService:
                 "You already coach for a trainer",
                 details={"trainer_business_name": name},
             )
-        session.add(CoachProfile(user_id=user_id, trainer_id=link.trainer_id))
+        former = await PlayerRepository(session).coach_profile(user_id, link.trainer_id)
+        if former is None:
+            session.add(CoachProfile(user_id=user_id, trainer_id=link.trainer_id))
+        else:
+            former.is_active = True
         await session.flush()
         await self._audit.record(
             action=AuditAction.USER_UPDATED,

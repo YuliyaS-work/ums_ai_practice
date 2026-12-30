@@ -625,8 +625,12 @@ revoked. Limit: 5/min per user. Errors: `422 INVALID_CURRENT_PASSWORD`, `422 WEA
 
 ### [TASK-001] POST /auth/verify-email (2026-12-29)
 
-Public. `VerifyEmailRequest` → `204`. **(proposed)** Accepts both verification and email-change tokens;
-an email-change token also applies the new address. Errors: `422 INVALID_TOKEN`, `409 EMAIL_TAKEN`,
+Any with an email, signed in as the account the token was issued to. `VerifyEmailRequest` → `204`.
+The emailed link alone is not enough, because anyone can register with another person's address: the
+client asks the user to sign in, then sends the token. A token of another account is
+`422 INVALID_TOKEN` and stays usable by its owner. **(proposed)** Accepts both verification and
+email-change tokens; an email-change token also applies the new address. Errors: `401`,
+`403` (child, or a password change is required), `422 INVALID_TOKEN`, `409 EMAIL_TAKEN`,
 `503 SERVICE_UNAVAILABLE`. Limit: 10/min per IP, shared with `password-reset/confirm`. Email-change
 tokens and `409 EMAIL_TAKEN` arrive with `POST /me/email-change`.
 

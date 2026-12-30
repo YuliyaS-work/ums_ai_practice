@@ -3,10 +3,14 @@ from uuid import UUID
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from app.bootstrap import Container
-from app.core.enums import Role
-from app.models.identity import ShareLink, User
+from app.core.enums import Role, UserStatus
+from app.core.errors import NotAuthenticatedError
+from app.models.identity import CoachProfile, ShareLink, User
+from app.services.auth_service import ClientInfo
+from app.services.registration_service import Registration
 from tests.e2e.test_registration import REGISTER, coach_link, static_link
 from tests.factories import (
     Account,
@@ -97,6 +101,33 @@ async def test_refused_redemptions(
     )
     response = await redeem(client, account, link)
     assert response.json()["error"]["code"] == code
+
+
+async def test_a_returning_coach_gets_the_old_row_back(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    trainer = await create_trainer(container)
+    coach = await create_coach(container, trainer.id, active=False)
+    await verify_email(container, coach.id)
+
+    response = await redeem(client, coach, await coach_link(container, trainer.id, coach.email))
+
+    assert response.status_code == 200, response.text
+    async with container.db.transaction() as session:
+        rows = await session.scalars(select(CoachProfile).where(CoachProfile.user_id == coach.id))
+        assert [(r.trainer_id, r.is_active) for r in rows] == [(trainer.id, True)]
+
+
+async def test_an_account_deactivated_after_authentication_cannot_redeem(
+    container: Container,
+) -> None:
+    link = await static_link(container, (await create_trainer(container)).id)
+    account, _ = await adult(container)
+    async with container.db.transaction() as session:
+        (await session.get_one(User, account.id)).status = UserStatus.INACTIVE
+
+    with pytest.raises(NotAuthenticatedError):
+        await container.registration.redeem(link.code, account.id, Registration(), ClientInfo())
 
 
 async def test_free_coach_joins_a_trainer(client: httpx.AsyncClient, container: Container) -> None:

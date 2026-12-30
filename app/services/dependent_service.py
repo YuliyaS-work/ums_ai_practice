@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 from uuid import UUID
@@ -32,13 +32,13 @@ class TrainerLinkView:
 @dataclass(frozen=True)
 class DependentView:
     id: UUID
-    display_name: str
-    birth_date: date
-    gender: Gender
-    school: str | None
-    jersey_number: str | None
-    emergency_contact_name: str | None
-    emergency_contact_phone: str | None
+    display_name: str = field(repr=False)
+    birth_date: date = field(repr=False)
+    gender: Gender = field(repr=False)
+    school: str | None = field(repr=False)
+    jersey_number: str | None = field(repr=False)
+    emergency_contact_name: str | None = field(repr=False)
+    emergency_contact_phone: str | None = field(repr=False)
     token_spend_requires_approval: bool
     trainers: list[TrainerLinkView]
     login: None = None  # slice 7 creates child logins
@@ -47,7 +47,7 @@ class DependentView:
 @dataclass(frozen=True)
 class ProfileRef:
     id: UUID
-    display_name: str
+    display_name: str = field(repr=False)
 
 
 @dataclass(frozen=True)

@@ -234,14 +234,17 @@ async def change_password(
 @router.post(
     "/verify-email",
     status_code=204,
-    summary="Confirm an email address with an emailed link",
-    responses=error_responses(422, 429, 503),
-    dependencies=[Depends(public(limited=False)), Depends(limit_token_use)],
+    summary="Confirm your own email address with an emailed link",
+    responses=error_responses(401, 403, 422, 429, 503),
+    dependencies=[Depends(limit_token_use)],
 )
 async def verify_email(
-    payload: VerifyEmailRequest, container: ContainerDep, client: ClientDep
+    payload: VerifyEmailRequest,
+    container: ContainerDep,
+    client: ClientDep,
+    principal: Annotated[Principal, Depends(_email_owner)],
 ) -> None:
-    await container.recovery.verify_email(payload.token, client)
+    await container.recovery.verify_email(payload.token, principal.user_id, client)
 
 
 @router.post(

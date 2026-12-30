@@ -84,6 +84,9 @@ async def test_principal_and_linked_profiles(db: Database) -> None:
         linked = await repo.linked_profile_ids(trainer.id, player.id, is_child=False)
         assert linked == [profile.id]
         assert await repo.linked_profile_ids(trainer.id, player.id, is_child=True) == []
+        profile.deleted_at = NOW  # the link stays active: removal must hide it on its own
+        await repo.flush()
+        assert await repo.linked_profile_ids(trainer.id, player.id, is_child=False) == []
 
 
 async def test_refresh_tokens_are_revoked_by_family_and_purged(db: Database) -> None:

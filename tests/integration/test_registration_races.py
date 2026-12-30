@@ -3,14 +3,22 @@ from collections.abc import Coroutine, Iterable
 from datetime import date
 from typing import Any
 
+from sqlalchemy import func, select
+
 from app.bootstrap import Container
-from app.core.enums import Gender
+from app.core.enums import Gender, LinkStatus, Role
 from app.core.errors import AppError
-from app.models.identity import ShareLink, User
+from app.models.identity import ShareLink, TrainerPlayerLink, User
 from app.services.auth_service import ClientInfo
 from app.services.registration_service import Registration
 from tests.e2e.test_registration import coach_link, static_link
-from tests.factories import create_coach, create_trainer, new_email
+from tests.factories import (
+    create_coach,
+    create_player_profile,
+    create_trainer,
+    create_user,
+    new_email,
+)
 from tests.support import new_password
 
 
@@ -74,6 +82,40 @@ async def test_twenty_redemptions_of_a_coach_link_give_one_success(
     )
 
     assert got == ["Redemption", *["SHARE_LINK_INVALID"] * 19]
+
+
+async def test_a_dependent_removed_while_its_parent_redeems_keeps_no_link(
+    bare_container: Container,
+) -> None:
+    link = await static_link(bare_container, (await create_trainer(bare_container)).id)
+
+    for _ in range(10):
+        parent = await create_user(bare_container, Role.PLAYER, verified=True)
+        child = await create_player_profile(bare_container, parent.id, dependent=True)
+        # A sibling keeps the account a parent after the removal.
+        await create_player_profile(bare_container, parent.id, dependent=True)
+
+        got = await outcomes(
+            [
+                bare_container.registration.redeem(
+                    link.code, parent.id, Registration(player_profile_ids=[child]), ClientInfo()
+                ),
+                bare_container.dependents.remove(parent.id, child),
+            ]
+        )
+
+        # Either order is valid: redeemed then removed, or removed and then not found.
+        assert got in (["NoneType", "Redemption"], ["NOT_FOUND", "NoneType"])
+        async with bare_container.db.transaction() as session:
+            active = await session.scalar(
+                select(func.count())
+                .select_from(TrainerPlayerLink)
+                .where(
+                    TrainerPlayerLink.player_profile_id == child,
+                    TrainerPlayerLink.status == LinkStatus.ACTIVE,
+                )
+            )
+        assert active == 0
 
 
 async def test_parallel_sign_ups_with_one_email_create_one_account(

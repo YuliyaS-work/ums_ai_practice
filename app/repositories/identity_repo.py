@@ -132,6 +132,7 @@ class IdentityRepository:
                 TrainerPlayerLink.trainer_id == trainer_id,
                 TrainerPlayerLink.status == LinkStatus.ACTIVE,
                 User.status == UserStatus.ACTIVE,
+                PlayerProfile.deleted_at.is_(None),
                 mine,
             )
             .order_by(PlayerProfile.id)

@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from app.bootstrap import Container
 from app.core.enums import Role, ShareLinkKind
-from app.models.identity import PlayerProfile, ShareLink
+from app.models.identity import PlayerProfile, ShareLink, User
 from tests.factories import create_trainer, create_user, new_email
 from tests.fakes import FakeEmailSender
 from tests.jobs import queued_jobs, run_email_jobs
@@ -61,6 +61,29 @@ async def test_player_registers_and_is_linked(
     }
     await run_email_jobs(container)
     assert len(mailbox.sent) == 2
+
+
+async def test_a_static_link_deactivated_during_hashing_creates_nothing(
+    client: httpx.AsyncClient, container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = await static_link(container, (await create_trainer(container)).id)
+    hash_password = container.passwords.hash
+
+    async def deactivate_then_hash(password: str) -> str:
+        async with container.db.transaction() as session:
+            (await session.get_one(ShareLink, link.id)).is_active = False
+        return await hash_password(password)
+
+    monkeypatch.setattr(container.passwords, "hash", deactivate_then_hash)
+    data = player()
+
+    response = await client.post(f"{REGISTER}?share_code={link.code}", json=data)
+
+    assert response.status_code == 404, response.text
+    async with container.db.transaction() as session:
+        query = select(func.count()).select_from(User).where(User.email == data["email"])
+        assert await session.scalar(query) == 0
+    assert await queued_jobs(container) == []
 
 
 async def test_invited_coach_registers_and_other_cases_are_refused(
