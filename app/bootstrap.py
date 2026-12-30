@@ -18,6 +18,7 @@ from app.services.account_mail import AccountMail
 from app.services.audit_partitions import AuditPartitions
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
+from app.services.child_login_service import ChildLoginService
 from app.services.dependent_service import DependentService
 from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
@@ -48,6 +49,7 @@ class Container:
     registration: RegistrationService
     notifications: NotificationMail
     dependents: DependentService
+    child_logins: ChildLoginService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -113,6 +115,7 @@ def build_container(
         registration=RegistrationService(db, passwords, tokens, audit, auth, clock),
         notifications=NotificationMail(db, sender),
         dependents=DependentService(db, clock),
+        child_logins=ChildLoginService(db, passwords, audit, clock),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),

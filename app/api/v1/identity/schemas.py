@@ -222,6 +222,17 @@ class ChildLoginOut(ResponseModel):
     is_active: bool
 
 
+# No "@", so a username never looks like an email address.
+Username = Annotated[
+    str, Field(min_length=3, max_length=32, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+]
+
+
+class ChildLoginRequest(RequestModel):
+    username: Username
+    password: SuppliedPassword
+
+
 class DependentCreate(RequestModel):
     display_name: Name
     birth_date: date
