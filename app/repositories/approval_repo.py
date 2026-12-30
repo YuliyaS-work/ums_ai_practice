@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import ApprovalStatus, ApprovalSubject, LinkStatus
@@ -53,6 +53,17 @@ class ApprovalRepository:
             )
             .with_for_update()
             .execution_options(populate_existing=True)
+        )
+
+    async def expire(self, now: datetime) -> None:
+        # A row being approved right now is rechecked once its lock is released.
+        await self._s.execute(
+            update(PurchaseApproval)
+            .where(
+                PurchaseApproval.status == ApprovalStatus.PENDING,
+                PurchaseApproval.expires_at <= now,
+            )
+            .values(status=ApprovalStatus.EXPIRED)
         )
 
     def add(self, approval: PurchaseApproval) -> None:

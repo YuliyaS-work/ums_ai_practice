@@ -327,3 +327,16 @@ async def test_request_needs_an_active_link_to_the_trainer(container: Container)
         await container.approvals.request(
             f.child.id, stranger.id, ApprovalSubject.EVENT_RSVP, new_id(), amount_cents=500
         )
+
+
+async def test_the_list_pages_by_cursor(client: httpx.AsyncClient, container: Container) -> None:
+    f = await family(container)
+    made = [str(await ask(container, f)) for _ in range(2)]
+    auth = await sign_in(client, f.parent)
+    url = f"{APPROVALS}?trainer_id={f.trainer.id}&limit=1"
+
+    first = (await client.get(url, headers=auth)).json()
+    second = (await client.get(f"{url}&cursor={first['next_cursor']}", headers=auth)).json()
+
+    assert [i["id"] for i in first["items"] + second["items"]] == made
+    assert second["has_more"] is False

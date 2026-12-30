@@ -55,10 +55,12 @@ class DefaultWorker:
         emails.send_verification_email,
         emails.send_welcome_email,
         emails.notify_parent_share_link_blocked,
+        emails.notify_parent_approval_request,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         # Daily and at start-up rather than monthly: idempotent, and a missed run cannot hurt.
         cron(maintenance.create_audit_partitions, hour=1, minute=0, run_at_startup=True),
         cron(maintenance.purge_idempotency_keys, minute=15),
         cron(maintenance.purge_expired_tokens, hour=2, minute=30),
+        cron(maintenance.expire_purchase_approvals, minute=set(range(0, 60, 5))),
     ]

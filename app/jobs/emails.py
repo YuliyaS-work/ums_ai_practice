@@ -42,3 +42,8 @@ async def notify_parent_share_link_blocked(ctx: dict[str, Any], payload: dict[st
     await ctx["container"].notifications.share_link_blocked(
         UUID(payload["player_profile_id"]), UUID(payload["share_link_id"])
     )
+
+
+@resilient
+async def notify_parent_approval_request(ctx: dict[str, Any], payload: dict[str, str]) -> None:
+    await ctx["container"].notifications.approval_requested(UUID(payload["approval_id"]))

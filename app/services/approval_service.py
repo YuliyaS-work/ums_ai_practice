@@ -168,6 +168,10 @@ class ApprovalService:
             row.parent_note = note
             return self._resolve(row, ApprovalStatus.DENIED)
 
+    async def expire(self) -> None:
+        async with self._db.transaction() as session:
+            await ApprovalRepository(session).expire(self._clock.now())
+
     def _require_open(self, row: PurchaseApproval) -> None:
         if row.status is not ApprovalStatus.PENDING or row.expires_at <= self._clock.now():
             raise ConflictError("APPROVAL_NOT_PENDING", "This request is no longer pending")
