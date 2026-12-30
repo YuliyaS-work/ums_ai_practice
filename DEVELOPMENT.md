@@ -49,6 +49,8 @@ uv run pip-audit
 Read from the process environment only, prefix `UMS_`. Defaults in `app/core/config.py` match
 `compose.yaml`. `UMS_JWT_SECRET` (32 characters or more) has no default. Tune
 `UMS_PASSWORD_TIME_COST` with `uv run python -m scripts.benchmark_password_hashing`.
+`UMS_REGISTER_LIMIT_PER_IP` (default `60/hour`) limits registration and ShareLink redemption per
+caller address.
 
 ## Behind a proxy
 
