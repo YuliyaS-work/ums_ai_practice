@@ -14,7 +14,15 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import CITEXT, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.enums import Gender, LinkSource, LinkStatus, Role, UserStatus
+from app.core.enums import (
+    Gender,
+    LinkSource,
+    LinkStatus,
+    Role,
+    ShareLinkEventKind,
+    ShareLinkKind,
+    UserStatus,
+)
 from app.core.ids import new_id
 from app.db.base import Base, Timestamps, pg_enum
 
@@ -122,6 +130,7 @@ class PlayerProfile(Timestamps, Base):
     token_spend_requires_approval: Mapped[bool] = mapped_column(
         default=True, server_default=text("true")
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TrainerPlayerLink(Timestamps, Base):
@@ -144,6 +153,9 @@ class TrainerPlayerLink(Timestamps, Base):
         pg_enum(LinkStatus, "link_status"), default=LinkStatus.ACTIVE, server_default="active"
     )
     skill_level: Mapped[str | None]
+    share_link_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("share_links.id", ondelete="RESTRICT")
+    )
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -182,3 +194,48 @@ class OneTimeToken(Timestamps, Base):
     new_email: Mapped[str | None] = mapped_column(CITEXT)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ShareLink(Timestamps, Base):
+    __tablename__ = "share_links"
+    __table_args__ = (
+        CheckConstraint(
+            "kind <> 'player_static' OR "
+            "(expires_at IS NULL AND max_uses IS NULL AND target_email IS NULL)",
+            name="static_unlimited",
+        ),
+        # target_email is required by the service only: erasure must be able to clear it.
+        CheckConstraint(
+            "kind <> 'coach_unique' OR (expires_at IS NOT NULL AND max_uses IS NOT NULL "
+            "AND max_uses = 1 AND use_count <= 1)",
+            name="coach_single_use",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=new_id)
+    code: Mapped[str] = mapped_column(unique=True)
+    trainer_id: Mapped[UUID] = mapped_column(trainer_fk(), index=True)
+    created_by_user_id: Mapped[UUID] = mapped_column(user_fk())
+    kind: Mapped[ShareLinkKind] = mapped_column(pg_enum(ShareLinkKind, "share_link_kind"))
+    target_email: Mapped[str | None] = mapped_column(CITEXT)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    max_uses: Mapped[int | None]
+    use_count: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    is_active: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+
+
+class ShareLinkEvent(Base):
+    __tablename__ = "share_link_events"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=new_id)
+    share_link_id: Mapped[UUID] = mapped_column(
+        ForeignKey("share_links.id", ondelete="RESTRICT"), index=True
+    )
+    kind: Mapped[ShareLinkEventKind] = mapped_column(
+        pg_enum(ShareLinkEventKind, "share_link_event_kind")
+    )
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    user_agent_hash: Mapped[str | None]
+    ip_hash: Mapped[str | None]
