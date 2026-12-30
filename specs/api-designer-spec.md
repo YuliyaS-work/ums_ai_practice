@@ -36,6 +36,7 @@ A role not listed for an endpoint gets `403 FORBIDDEN`. A child gets `403` where
 | 401 | `IMPERSONATION_EXPIRED` | The impersonation session has ended |
 | 403 | `FORBIDDEN` | Role not allowed |
 | 403 | `PASSWORD_CHANGE_REQUIRED` | All routes except `GET /me`, password change, and logout |
+| 403 | `EMAIL_NOT_VERIFIED` | Coach routes, including `/me/availability`, until the coach has verified the email. Sign-in, `GET /me`, resend, and verify still work |
 | 422 | `VALIDATION_ERROR` | Schema failure, including unknown fields |
 | 429 | `RATE_LIMITED` | With `Retry-After`. Default 300/min per principal, per IP on public routes |
 
@@ -666,6 +667,9 @@ Errors: `403 NOT_IMPERSONATING`.
 - **Upload confirm:** the key must be one issued to this caller (otherwise `404`). Type and size are
   read from the stored object, not from the earlier request.
 - `GET /me/contexts` lists active links to active trainers. A child sees only its own profile.
+- **Availability** `PUT` replaces the whole week; `[]` clears it. Times are local wall-clock in the
+  returned `timezone`: the owner's (the parent's for a dependent), or the coach's own. A child edits its
+  own week, and so may the parent; the last write wins. Trainers only read (`403` on `/me/availability`).
 
 ---
 
@@ -691,18 +695,26 @@ caller; anything else, including the caller's own profile, is `404`.
 | `POST /me/approvals/{approval_id}/approve?trainer_id=` | header `Idempotency-Key` (required) | `200 ApprovalResponse` | see below |
 | `POST /me/approvals/{approval_id}/deny?trainer_id=` | `DenyRequest` | `200 ApprovalResponse` | `404`, `409 APPROVAL_NOT_PENDING` |
 
-- **`login`** in `DependentResponse` is `null` until child logins are built (slice 7).
+- **`login`** in `DependentResponse` is `null` until the parent first creates one.
 - **Removing a trainer** that was never linked to the dependent is `404`; an inactive link is `204`.
 - **Trainer ids** in `trainer_ids` and `AddTrainerRequest` must already be linked to the parent. Adding
   an inactive link reactivates it. A new trainer is joined by redeeming their link.
-- **Child login `PUT`** creates, renames, resets, or reactivates. It always ends the child's sessions.
-  `DELETE` deactivates the user and keeps `login_user_id`; repeating it is `204`.
+- **Child login `PUT`** creates, renames, resets, or reactivates. A reset or rename revokes all refresh
+  tokens; an issued access token lives up to 15 minutes.
+- **Child login `DELETE`** deactivates the user and keeps `login_user_id`; repeating it, or deleting a
+  login never made, is `204`. The access token also stops at the next request. Pending approvals and
+  availability stay. Neither call sends email.
 - **`DELETE /me/players/{id}`** **(proposed)** deactivates all links and the login and hides the
   profile. It is not GDPR erasure.
-- **Approvals** list returns `pending` requests only.
+- **Approvals** list returns `pending`, unexpired requests only. A request of a removed child or trainer
+  link is hidden, is `404`, and expires on schedule. Asking again for a purchase that is still pending
+  returns the same approval. The parent is emailed about a new request; **nothing is sent about the
+  decision** (architecture R21).
+- **`checkout_url`** stays `null` until a purchasing domain can start a payment.
 - **Approve** errors: `404`, `403 EMAIL_NOT_VERIFIED`, `409 APPROVAL_NOT_PENDING`,
   `409 IDEMPOTENCY_KEY_REUSED`, `409 REQUEST_IN_PROGRESS` (with `Retry-After`), `402` or `409` passed
-  through from the purchase, `502` from the payment provider.
+  through from the purchase, `502` from the payment provider, `503` while no domain has registered an
+  executor for the subject (every subject today).
 
 ---
 
@@ -806,7 +818,7 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 |:---:|:---|:---|
 | A1 | A refresh token must know its impersonation session, or refresh cannot stop at 60 minutes. The access token also needs a session claim, and one `jti` column cannot track several tokens | Add `refresh_tokens.impersonation_session_id` and a session id claim |
 | A2 | `player_profiles` has no way to mark a dependent as deleted | Add `deleted_at` (**decided**, TASK-001 D3: built) |
-| A3 | Revoking refresh tokens leaves access tokens valid for up to 15 minutes, although the design says a child password reset ends all sessions | Accept the 15 minutes; otherwise add `users.tokens_valid_after` |
+| A3 | Revoking refresh tokens leaves access tokens valid for up to 15 minutes, although the design says a child password reset ends all sessions | Accept the 15 minutes (**decided**, TASK-001 P1: built). Disabling a login also stops the access token |
 
 ### Product and API behaviour
 
@@ -814,7 +826,7 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 |:---:|:---|:---|
 | A4 | Minimum age for self-registration? The epic forbids independent minor accounts but states no check | 18 (**decided**, TASK-001 D1: built) |
 | A5 | One endpoint each for setup and reset tokens, and for verification and email-change tokens? | Shared |
-| A6 | Which fields may a child edit, and may a child upload an avatar? | `school`, `timezone`; no avatar |
+| A6 | Which fields may a child edit, and may a child upload an avatar? | `school`, `timezone`; no avatar (**decided**, TASK-001 P2: `PATCH /me` is slice 9; until then a child edits only own availability and password) |
 | A7 | Should support staff be able to change credentials while impersonating? | No |
 | A8 | Require the current password to change email? | Yes |
 | A9 | Username format, gender values, first weekday | As in the schemas |
@@ -827,3 +839,5 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 - A dependent without a login cannot be erased alone on a GDPR request, only with the parent.
 - A logo or avatar cannot be removed, only replaced.
 - `is_public` on coach profiles has no public endpoint that reads it yet.
+- A trainer cannot learn a coach's id for `GET /trainer/coaches/{id}/availability` until
+  `GET /trainer/coaches` is built.
