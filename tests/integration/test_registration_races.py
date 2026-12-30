@@ -33,7 +33,13 @@ async def test_twenty_uses_of_a_coach_link_give_exactly_one_success(
     trainer = await create_trainer(bare_container)
     email = new_email()
     link = await coach_link(bare_container, trainer.id, email)
-    data = Registration(email=email, password=new_password(), first_name="Sam", last_name="Lee")
+    data = Registration(
+        email=email,
+        password=new_password(),
+        first_name="Sam",
+        last_name="Lee",
+        personal_data_consent=True,
+    )
 
     got = await outcomes(
         bare_container.registration.register(link.code, data, ClientInfo()) for _ in range(20)
@@ -55,6 +61,7 @@ async def test_parallel_sign_ups_on_a_static_link_lose_no_count(
             last_name="Lee",
             birth_date=date(1990, 1, 1),
             gender=Gender.UNDISCLOSED,
+            personal_data_consent=True,
         )
 
     got = await outcomes(
@@ -129,6 +136,7 @@ async def test_parallel_sign_ups_with_one_email_create_one_account(
         last_name="Lee",
         birth_date=date(1990, 1, 1),
         gender=Gender.UNDISCLOSED,
+        personal_data_consent=True,
     )
 
     got = await outcomes(

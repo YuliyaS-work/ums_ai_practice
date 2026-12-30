@@ -21,3 +21,8 @@ async def purge_idempotency_keys(ctx: dict[str, Any]) -> None:
 @resilient
 async def purge_expired_tokens(ctx: dict[str, Any]) -> None:
     await ctx["container"].auth.purge_expired_tokens()
+
+
+@resilient
+async def expire_purchase_approvals(ctx: dict[str, Any]) -> None:
+    await ctx["container"].approvals.expire()

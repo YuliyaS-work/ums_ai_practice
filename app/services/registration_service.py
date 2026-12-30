@@ -48,7 +48,7 @@ from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService, ClientInfo, LoginResult
 from app.services.share_link_service import invalid_link, usable_link
 
-NEW_COACH = {"email", "password", "first_name", "last_name"}
+NEW_COACH = {"email", "password", "first_name", "last_name", "personal_data_consent"}
 NEW_PLAYER = NEW_COACH | {"birth_date", "gender"}
 
 
@@ -61,6 +61,7 @@ class Registration:
     birth_date: date | None = field(default=None, repr=False)
     gender: Gender | None = field(default=None, repr=False)
     player_profile_ids: list[UUID] | None = None
+    personal_data_consent: bool | None = None
 
     def given(self) -> set[str]:
         return {f.name for f in fields(self) if getattr(self, f.name) is not None}
@@ -79,6 +80,14 @@ def require_fields(data: Registration, expected: set[str]) -> None:
         message = "Missing or not allowed for this invitation"
         raise UnprocessableError(
             details={"fields": [{"field": name, "message": message} for name in wrong]}
+        )
+
+
+def require_consent(data: Registration) -> None:
+    if data.personal_data_consent is not True:
+        message = "Consent to personal data processing is required"
+        raise UnprocessableError(
+            details={"fields": [{"field": "personal_data_consent", "message": message}]}
         )
 
 
@@ -122,6 +131,7 @@ class RegistrationService:
             coach = link.kind is ShareLinkKind.COACH_UNIQUE
             require_fields(data, NEW_COACH if coach else NEW_PLAYER)
             assert data.email and data.password and data.first_name and data.last_name  # noqa: S101
+            require_consent(data)
             await self._check_new(IdentityRepository(session), link, data.email)
         if data.birth_date and age_on(data.birth_date, self._clock.now().date()) < ADULT_AGE:
             raise UnprocessableError("INVALID_AGE", "You must be 18 or older to register")
@@ -145,6 +155,7 @@ class RegistrationService:
                         password_hash=password_hash,
                         role=role,
                         status=UserStatus.ACTIVE,
+                        personal_data_consent_at=self._clock.now(),
                     )
                 )
                 await repo.flush()

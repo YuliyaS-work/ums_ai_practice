@@ -28,6 +28,7 @@ class Principal:
     role: Role
     status: UserStatus
     must_change_password: bool
+    is_email_verified: bool
     is_child: bool
     trainer_id: UUID | None  # trainer, or active coach of an active trainer
     player_profile_id: UUID | None  # the caller's own profile, adult or child
@@ -97,6 +98,7 @@ class IdentityRepository:
                     User.role,
                     User.status,
                     User.must_change_password,
+                    User.is_email_verified,
                     is_child.label("is_child"),
                     func.coalesce(own_trainer, coach_of).label("trainer_id"),
                     own_profile.label("player_profile_id"),
@@ -110,6 +112,7 @@ class IdentityRepository:
             role=row.role,
             status=row.status,
             must_change_password=row.must_change_password,
+            is_email_verified=row.is_email_verified,
             is_child=row.is_child,
             trainer_id=row.trainer_id,
             player_profile_id=row.player_profile_id,

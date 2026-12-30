@@ -94,6 +94,12 @@ cycle. Payments therefore owns two registries, populated in `bootstrap.py`:
 
 Adding a purchasable thing means registering a handler, not editing Payments.
 
+**`ApprovalExecutor.execute` does database work only:** it runs inside the approval transaction, so it
+cannot call Stripe, and `checkout_url` stays `null` until a purchase can start a payment after the
+commit. A purchasing domain calls `ApprovalService.request` when a child buys, and adds its executor to
+`ApprovalService.executors` in `app/bootstrap.py`. **Epic-02 and Epic-05 must do both.** None is
+registered yet, so approve answers `503`.
+
 #### 4. Transactions and side effects
 
 **Unit of work**
@@ -403,6 +409,16 @@ succeeds.
 Its outbox payload carries the object keys, an exception to "ids only". Object keys must therefore be
 random and contain no personal data.
 
+**Availability** (`availability_windows`)
+
+- `subject_id` is `player_profiles.id` or `coach_profiles.id`, by `subject_type`. A coach's week belongs
+  to the association with one trainer: it does not follow the coach, and returns with the coach.
+- Epic-02 calls `check_conflict` in `availability_service.py`. An event conflicts unless it lies fully
+  inside available windows of its day and touches no unavailable one. No windows, or an event crossing
+  midnight, is a conflict.
+- Named timezones need the `tzdata` package on Windows. It is not installed; the slice that lets users
+  set a timezone must add it.
+
 #### 4. Libraries
 
 Versions checked on PyPI and behaviour checked in the package source on 2026-12-29.
@@ -441,8 +457,12 @@ Each library is imported only by its wrapper, enforced by `import-linter`.
 - [x] **Erasure hash:** HMAC with its own secret, separate from the JWT key. Changing or losing the
       secret makes earlier hashes unmatchable, so it is not rotated with other keys.
 - [x] **Logos** accept PNG and WebP only, so no SVG sanitiser is needed.
+- [x] **Personal data consent:** legal asked for consent to storing personal data, given once at
+      self-registration (players, parents, coaches) and not withdrawable. Only its time is stored, in
+      `users.personal_data_consent_at`; there are no text versions. Trainers are not asked. Accounts
+      created earlier or by another route have no value. The front end links the privacy policy.
 - [x] **Child data:** see the design's open questions. Child login must not be released before legal
-      review of consent.
+      review of consent. Whether the consent above satisfies that review is not yet confirmed.
 
 #### 6. Scalability
 
@@ -464,6 +484,7 @@ Continues the baseline table.
 | R18 | US-01.14 allows SVG logos | PNG and WebP only |
 | R19 | Epic-01 §10 combines a breached-password list with a `zxcvbn` score | Score only |
 | R20 | Conventions §9 and Epic-04 name `bleach`, which is no longer maintained | Do not add it. Epic-04 picks a replacement, such as `nh3` |
+| R21 | Epic-01 (US-01.05, approval flow, job table) enqueues `notify_child_decision` | Not built: no job, no email about the decision. A child has no address, and the parent made the decision |
 
 #### 8. Needs product confirmation
 

@@ -18,6 +18,10 @@ def new_password() -> str:
 PASSWORD = new_password()
 
 
+def new_username() -> str:
+    return f"kid_{secrets.token_hex(6)}"
+
+
 class FakeClock:
     def __init__(self, now: datetime) -> None:
         self._now = now

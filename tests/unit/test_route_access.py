@@ -52,3 +52,9 @@ def test_trainer_routes_take_their_tenant_from_the_trainer_scope() -> None:
     for route in routes():
         if str(route.path).startswith("/api/v1/trainer"):
             assert any(node.call is trainer_scope for node in walk(route.dependant)), route.path
+
+
+def test_parent_routes_are_closed_to_children() -> None:
+    for route in routes():
+        if str(route.path).startswith(("/api/v1/me/players", "/api/v1/me/approvals")):
+            assert rules(route)[0].callers == {Caller.PLAYER}, route.path

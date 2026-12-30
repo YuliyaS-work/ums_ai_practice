@@ -63,6 +63,16 @@ class PlayerRepository:
             select(PlayerProfile).where(PlayerProfile.login_user_id == user_id)
         )
 
+    async def logins_of(self, profile_ids: Collection[UUID]) -> dict[UUID, User]:
+        """The login account of each profile that has one."""
+        rows = await self._s.execute(
+            select(PlayerProfile.id, User)
+            .join(User, User.id == PlayerProfile.login_user_id)
+            .where(PlayerProfile.id.in_(profile_ids))
+            .execution_options(populate_existing=True)
+        )
+        return {profile_id: user for profile_id, user in rows.all()}
+
     async def active_coach_profile(self, user_id: UUID) -> CoachProfile | None:
         return await self._s.scalar(
             select(CoachProfile).where(CoachProfile.user_id == user_id, CoachProfile.is_active)

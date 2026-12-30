@@ -1,5 +1,5 @@
-from datetime import date, datetime
-from typing import Annotated, Literal
+from datetime import date, datetime, time
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -9,11 +9,14 @@ from pydantic import (
     EmailStr,
     Field,
     SecretStr,
+    StrictBool,
     field_validator,
     model_validator,
 )
 
 from app.core.enums import (
+    ApprovalStatus,
+    ApprovalSubject,
     Gender,
     LinkSource,
     LinkStatus,
@@ -196,6 +199,9 @@ class RegisterRequest(RequestModel):
     birth_date: date | None = None
     gender: Gender | None = None
     player_profile_ids: list[UUID] | None = Field(default=None, max_length=50)
+    personal_data_consent: StrictBool | None = Field(
+        default=None, description="Required, and must be true, to create an account"
+    )
 
     def to_registration(self) -> Registration:
         data = self.model_dump()
@@ -220,6 +226,17 @@ class TrainerLinkOut(ResponseModel):
 class ChildLoginOut(ResponseModel):
     username: str
     is_active: bool
+
+
+# No "@", so a username never looks like an email address.
+Username = Annotated[
+    str, Field(min_length=3, max_length=32, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+]
+
+
+class ChildLoginRequest(RequestModel):
+    username: Username = Field(repr=False)
+    password: SuppliedPassword
 
 
 class DependentCreate(RequestModel):
@@ -279,3 +296,49 @@ class TrainerContextOut(ResponseModel):
     business_name: str
     logo_url: str | None
     player_profiles: list[ProfileRefOut]
+
+
+class ApprovalResponse(ResponseModel):
+    id: UUID
+    player_profile_id: UUID
+    subject_type: ApprovalSubject
+    subject_id: UUID
+    amount_cents: int | None
+    currency: Literal["usd"] | None
+    token_amount: int | None
+    status: ApprovalStatus
+    requested_at: datetime
+    responded_at: datetime | None
+    expires_at: datetime
+    parent_note: str | None
+    checkout_url: str | None = None  # set when an approved USD purchase still needs payment
+
+
+class DenyRequest(RequestModel):
+    parent_note: str | None = Field(default=None, max_length=500, repr=False)
+
+
+class AvailabilityWindowModel(RequestModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    weekday: int = Field(ge=0, le=6, description="0 = Monday")
+    start_time: time
+    end_time: time
+    is_available: bool = True
+
+    @model_validator(mode="after")
+    def ordered_local_times(self) -> Self:
+        if self.start_time.tzinfo or self.end_time.tzinfo:
+            raise ValueError("Times are local: no offset")
+        if self.start_time >= self.end_time:
+            raise ValueError("start_time must be before end_time")
+        return self
+
+
+class AvailabilityRequest(RequestModel):
+    windows: list[AvailabilityWindowModel] = Field(max_length=100)  # the full week; [] clears
+
+
+class AvailabilityResponse(ResponseModel):
+    timezone: str
+    windows: list[AvailabilityWindowModel]

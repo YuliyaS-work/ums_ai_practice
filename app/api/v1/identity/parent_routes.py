@@ -1,12 +1,14 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.deps import ContainerDep, ParentScopeDep
+from app.api.deps import ContainerDep, ParentScope, ParentScopeDep
 from app.api.errors import error_responses
 from app.api.v1.identity.schemas import (
     AddTrainerRequest,
+    ChildLoginOut,
+    ChildLoginRequest,
     DependentCreate,
     DependentResponse,
     DependentUpdate,
@@ -129,3 +131,40 @@ async def remove_trainer(
     profile_id: UUID, trainer_id: UUID, container: ContainerDep, scope: ParentScopeDep
 ) -> None:
     await container.dependents.remove_trainer(scope.user_id, profile_id, trainer_id)
+
+
+async def limit_child_login(container: ContainerDep, scope: ParentScopeDep) -> ParentScope:
+    await container.limiter.check(
+        container.settings.child_login_limit, "child-login", str(scope.user_id)
+    )
+    return scope
+
+
+@router.put(
+    "/{profile_id}/login",
+    response_model=ChildLoginOut,
+    summary="Create, rename, reset, or reactivate a child login",
+    responses=error_responses(401, 403, 404, 409, 422, 429),
+)
+async def set_child_login(
+    profile_id: UUID,
+    payload: ChildLoginRequest,
+    container: ContainerDep,
+    scope: Annotated[ParentScope, Depends(limit_child_login)],
+) -> ChildLoginOut:
+    view = await container.child_logins.set_login(
+        scope.user_id, profile_id, payload.username, payload.password.get_secret_value()
+    )
+    return ChildLoginOut.model_validate(view)
+
+
+@router.delete(
+    "/{profile_id}/login",
+    status_code=204,
+    summary="Disable a child login",
+    responses=error_responses(401, 403, 404, 422, 429),
+)
+async def disable_child_login(
+    profile_id: UUID, container: ContainerDep, scope: ParentScopeDep
+) -> None:
+    await container.child_logins.disable(scope.user_id, profile_id)

@@ -24,7 +24,7 @@ Rationale for each is in [architect-architecture.md](architect-architecture.md).
 - [TASK-001] Transactions: outermost service commits; no network call inside a transaction
 - [TASK-001] Side effects: transactional outbox, at-least-once jobs
 - [TASK-001] Payments: tokens settle in one transaction; USD uses a seat hold plus Stripe Checkout
-- [TASK-001] Epic contradictions are settled in the architecture's "Conflict resolutions" tables (R1-R20), which override the epics
+- [TASK-001] Epic contradictions are settled in the architecture's "Conflict resolutions" tables (R1-R21), which override the epics
 - [TASK-001] Accounts: one role per user; child logins use a parent-set username instead of an email
 - [TASK-001] Skill level: one per trainer, stored on the trainer-player link
 - [TASK-001] API domains defined: auth, own account, dependents and approvals, trainer, public, admin users

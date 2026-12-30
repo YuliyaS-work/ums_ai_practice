@@ -15,9 +15,12 @@ from app.db.unit_of_work import Database
 from app.integrations.arq_queue import ArqJobQueue
 from app.integrations.smtp_email import SmtpEmailSender
 from app.services.account_mail import AccountMail
+from app.services.approval_service import ApprovalService
 from app.services.audit_partitions import AuditPartitions
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
+from app.services.availability_service import AvailabilityService
+from app.services.child_login_service import ChildLoginService
 from app.services.dependent_service import DependentService
 from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
@@ -48,6 +51,9 @@ class Container:
     registration: RegistrationService
     notifications: NotificationMail
     dependents: DependentService
+    child_logins: ChildLoginService
+    approvals: ApprovalService
+    availability: AvailabilityService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -111,8 +117,11 @@ def build_container(
         recovery=RecoveryService(db, passwords, tokens, audit, clock),
         share_links=ShareLinkService(db, tokens, clock),
         registration=RegistrationService(db, passwords, tokens, audit, auth, clock),
-        notifications=NotificationMail(db, sender),
+        notifications=NotificationMail(db, sender, clock),
         dependents=DependentService(db, clock),
+        child_logins=ChildLoginService(db, passwords, audit, clock),
+        approvals=ApprovalService(db, clock),
+        availability=AvailabilityService(db),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),

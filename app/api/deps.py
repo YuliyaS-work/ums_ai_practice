@@ -16,6 +16,7 @@ from app.bootstrap import Container
 from app.core.enums import Role
 from app.core.errors import NotAuthenticatedError, NotFoundError, PermissionDeniedError
 from app.repositories.identity_repo import IdentityRepository, Principal
+from app.repositories.player_repo import PlayerRepository
 from app.services.auth_service import ClientInfo
 
 _bearer = HTTPBearer(auto_error=False)
@@ -156,13 +157,20 @@ async def trainer_scope(
     return TrainerScope(principal.trainer_id)
 
 
-async def coach_scope(
-    principal: Annotated[Principal, Depends(require(Caller.COACH))],
-) -> CoachScope:
+def coach_scope_of(principal: Principal) -> CoachScope:
+    """For coach routes, and for routes that coaches share with others."""
+    if not principal.is_email_verified:
+        raise PermissionDeniedError("EMAIL_NOT_VERIFIED", "Verify your email first")
     # Read from the database, so a deactivated coach loses access before the token expires.
     if principal.trainer_id is None:
         raise NotFoundError()
     return CoachScope(principal.trainer_id, principal.user_id)
+
+
+async def coach_scope(
+    principal: Annotated[Principal, Depends(require(Caller.COACH))],
+) -> CoachScope:
+    return coach_scope_of(principal)
 
 
 def player_scope(*callers: Caller) -> Callable[..., Awaitable[PlayerScope]]:
@@ -203,3 +211,46 @@ async def parent_scope(
 
 
 ParentScopeDep = Annotated[ParentScope, Depends(parent_scope)]
+
+
+@dataclass(frozen=True)
+class ParentTrainerScope:
+    """A parent acting on their family within one trainer."""
+
+    user_id: UUID
+    trainer_id: UUID
+
+
+async def parent_trainer_scope(
+    container: ContainerDep,
+    principal: Annotated[Principal, Depends(require(Caller.PLAYER))],
+    trainer_id: Annotated[UUID, Query()],
+) -> ParentTrainerScope:
+    async with container.db.transaction() as session:
+        if not await PlayerRepository(session).parent_links(principal.user_id, trainer_id):
+            raise NotFoundError()
+    return ParentTrainerScope(principal.user_id, trainer_id)
+
+
+ParentTrainerScopeDep = Annotated[ParentTrainerScope, Depends(parent_trainer_scope)]
+
+
+@dataclass(frozen=True)
+class OwnAvailability:
+    """Exactly one of the two is set."""
+
+    coach: CoachScope | None
+    player_profile_id: UUID | None
+
+
+async def own_availability(
+    principal: Annotated[Principal, Depends(require(Caller.PLAYER, Caller.CHILD, Caller.COACH))],
+) -> OwnAvailability:
+    if principal.role is Role.COACH:
+        return OwnAvailability(coach_scope_of(principal), None)
+    if principal.player_profile_id is None:
+        raise NotFoundError()
+    return OwnAvailability(None, principal.player_profile_id)
+
+
+OwnAvailabilityDep = Annotated[OwnAvailability, Depends(own_availability)]

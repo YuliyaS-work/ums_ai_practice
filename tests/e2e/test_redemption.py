@@ -162,3 +162,27 @@ async def test_child_is_refused_and_the_parent_is_told(
     assert [n for n, _ in await queued_jobs(container)] == ["notify_parent_share_link_blocked"]
     await run_email_jobs(container)
     assert mailbox.sent[0].to == parent.email
+
+
+@pytest.mark.parametrize("consent", [True, False])
+@pytest.mark.parametrize("role", [Role.PLAYER, Role.COACH])
+async def test_a_signed_in_redemption_refuses_the_consent_field(
+    client: httpx.AsyncClient, container: Container, role: Role, consent: bool
+) -> None:
+    trainer = await create_trainer(container)
+    if role is Role.COACH:
+        account = await create_coach(container, trainer.id, active=False)
+        await verify_email(container, account.id)
+        link = await coach_link(container, trainer.id, account.email)
+    else:
+        account, _ = await adult(container)
+        link = await static_link(container, trainer.id)
+
+    response = await redeem(client, account, link, {"personal_data_consent": consent})
+
+    assert response.status_code == 422, response.text
+    fields = response.json()["error"]["details"]["fields"]
+    assert [f["field"] for f in fields] == ["personal_data_consent"]
+    async with container.db.transaction() as session:
+        assert (await session.get_one(ShareLink, link.id)).use_count == 0
+        assert (await session.get_one(User, account.id)).personal_data_consent_at is None

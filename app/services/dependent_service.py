@@ -17,6 +17,7 @@ from app.db.unit_of_work import Database
 from app.models.identity import PlayerProfile, TrainerPlayerLink
 from app.repositories.identity_repo import IdentityRepository
 from app.repositories.player_repo import PlayerRepository
+from app.services.child_login_service import LoginView
 from app.services.ports.commitments import CommitmentChecker
 
 
@@ -41,7 +42,7 @@ class DependentView:
     emergency_contact_phone: str | None = field(repr=False)
     token_spend_requires_approval: bool
     trainers: list[TrainerLinkView]
-    login: None = None  # slice 7 creates child logins
+    login: LoginView | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,10 @@ async def views(repo: PlayerRepository, profiles: list[PlayerProfile]) -> list[D
     links: dict[UUID, list[TrainerLinkView]] = defaultdict(list)
     for link, name in await repo.links_of([p.id for p in profiles]):
         links[link.player_profile_id].append(link_view(link, name))
+    logins = {
+        profile_id: LoginView(user.username or "", user.status is UserStatus.ACTIVE)
+        for profile_id, user in (await repo.logins_of([p.id for p in profiles])).items()
+    }
     return [
         DependentView(
             p.id,
@@ -78,6 +83,7 @@ async def views(repo: PlayerRepository, profiles: list[PlayerProfile]) -> list[D
             p.emergency_contact_phone,
             p.token_spend_requires_approval,
             links[p.id],
+            logins.get(p.id),
         )
         for p in profiles
     ]
