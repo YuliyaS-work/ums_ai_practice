@@ -23,6 +23,7 @@ def person(**extra: object) -> dict[str, object]:
         "password": new_password(),
         "first_name": "Sam",
         "last_name": "Lee",
+        "personal_data_consent": True,
         **extra,
     }
 
@@ -128,6 +129,58 @@ async def test_bad_player_registrations_create_nothing(
     assert (response.status_code, response.json()["error"]["code"]) == (status, code)
     async with container.db.transaction() as session:
         assert await session.scalar(select(func.count()).select_from(PlayerProfile)) == 0
+
+
+@pytest.mark.parametrize("consent", ["omitted", None, False, "true", 1])
+@pytest.mark.parametrize("role", [Role.PLAYER, Role.COACH])
+async def test_registration_without_consent_creates_nothing(
+    client: httpx.AsyncClient, container: Container, role: Role, consent: object
+) -> None:
+    trainer = await create_trainer(container)
+    if role is Role.COACH:
+        data = person()
+        link = await coach_link(container, trainer.id, str(data["email"]))
+    else:
+        data = player()
+        link = await static_link(container, trainer.id)
+    if consent == "omitted":
+        del data["personal_data_consent"]
+    else:
+        data["personal_data_consent"] = consent
+
+    response = await client.post(f"{REGISTER}?share_code={link.code}", json=data)
+
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert [f["field"] for f in error["details"]["fields"]] == ["personal_data_consent"]
+    async with container.db.transaction() as session:
+        query = select(func.count()).select_from(User).where(User.email == data["email"])
+        assert await session.scalar(query) == 0
+        assert (await session.get_one(ShareLink, link.id)).use_count == 0
+    assert await queued_jobs(container) == []
+
+
+@pytest.mark.parametrize("role", [Role.PLAYER, Role.COACH])
+async def test_registration_stores_when_consent_was_given(
+    client: httpx.AsyncClient, container: Container, role: Role
+) -> None:
+    trainer = await create_trainer(container)
+    if role is Role.COACH:
+        data = person()
+        link = await coach_link(container, trainer.id, str(data["email"]))
+    else:
+        data = player()
+        link = await static_link(container, trainer.id)
+    before = container.clock.now()
+
+    response = await client.post(f"{REGISTER}?share_code={link.code}", json=data)
+
+    assert response.status_code == 201, response.text
+    async with container.db.transaction() as session:
+        user = await session.get_one(User, UUID(response.json()["user"]["id"]))
+        assert user.personal_data_consent_at is not None
+        assert before <= user.personal_data_consent_at <= container.clock.now()
 
 
 async def test_registration_hides_why_a_code_is_invalid(

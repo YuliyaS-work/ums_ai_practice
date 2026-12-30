@@ -9,6 +9,7 @@ from pydantic import (
     EmailStr,
     Field,
     SecretStr,
+    StrictBool,
     field_validator,
     model_validator,
 )
@@ -198,6 +199,9 @@ class RegisterRequest(RequestModel):
     birth_date: date | None = None
     gender: Gender | None = None
     player_profile_ids: list[UUID] | None = Field(default=None, max_length=50)
+    personal_data_consent: StrictBool | None = Field(
+        default=None, description="Required, and must be true, to create an account"
+    )
 
     def to_registration(self) -> Registration:
         data = self.model_dump()

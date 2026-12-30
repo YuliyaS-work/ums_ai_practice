@@ -457,8 +457,12 @@ Each library is imported only by its wrapper, enforced by `import-linter`.
 - [x] **Erasure hash:** HMAC with its own secret, separate from the JWT key. Changing or losing the
       secret makes earlier hashes unmatchable, so it is not rotated with other keys.
 - [x] **Logos** accept PNG and WebP only, so no SVG sanitiser is needed.
+- [x] **Personal data consent:** legal asked for consent to storing personal data, given once at
+      self-registration (players, parents, coaches) and not withdrawable. Only its time is stored, in
+      `users.personal_data_consent_at`; there are no text versions. Trainers are not asked. Accounts
+      created earlier or by another route have no value. The front end links the privacy policy.
 - [x] **Child data:** see the design's open questions. Child login must not be released before legal
-      review of consent.
+      review of consent. Whether the consent above satisfies that review is not yet confirmed.
 
 #### 6. Scalability
 

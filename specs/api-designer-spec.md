@@ -189,6 +189,7 @@ class RegisterRequest(RequestModel):
     birth_date: date | None = None
     gender: Gender | None = None
     player_profile_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=20)
+    personal_data_consent: StrictBool | None = None  # must be true to create an account
 
 
 # ---- own account ----
@@ -562,14 +563,19 @@ Camp conversion (`submission_token`, R13) is added by Epic-08.
 
 | Case | Required body | Result |
 |:---|:---|:---|
-| New player | `email`, `password`, `first_name`, `last_name`, `birth_date`, `gender` | `201 AuthResponse` |
-| New coach | `email`, `password`, `first_name`, `last_name` | `201 AuthResponse` |
+| New player | `email`, `password`, `first_name`, `last_name`, `birth_date`, `gender`, `personal_data_consent` | `201 AuthResponse` |
+| New coach | `email`, `password`, `first_name`, `last_name`, `personal_data_consent` | `201 AuthResponse` |
 | Signed-in P, player link | `player_profile_ids` if the caller has dependents, else empty body | `200 RedeemResponse` |
 | Signed-in CO, coach link | Empty body | `200 RedeemResponse`; client then refreshes its tokens |
 
 Fields that do not belong to the case are `422`. **(proposed)** A new player must be 18 or older,
 because minors exist only as dependents.
 A used coach link is `404`, also for the person who used it.
+
+**Personal data consent:** `personal_data_consent` must be the JSON boolean `true` to create an
+account. Missing or `false` is `422 VALIDATION_ERROR` naming the field, and nothing is created. The
+server stores the time in `users.personal_data_consent_at`. A signed-in redemption does not take the
+field, so sending it there is `422`. There is no endpoint to read, withdraw, or renew consent.
 
 Checks run in this order:
 
