@@ -1,35 +1,34 @@
-## Verification Report: TASK-001 slice 9 Task 3 (object storage port, S3 adapter, local server)
+## Verification Report: TASK-001 slice 9 Task 4 (two-phase avatar upload and confirm, migration 0008)
 
 **Tier:** Standard (pre-commit)
 **Date:** 2026-12-30
-**Branch:** feature/task-001-profiles (HEAD `2647d57`, changes not yet committed)
-**Environment:** Windows; PostgreSQL, Redis, Mailpit and versitygw v1.12.0 from `compose.yaml`
+**Branch:** feature/task-001-profiles (HEAD `8009bc6`, changes not yet committed)
+**Environment:** Windows; PostgreSQL, Redis, Mailpit and versitygw from `compose.yaml`
 
 | # | Check | Status | Details |
 |---|-------|--------|---------|
-| 1 | Uncommitted changes | PENDING COMMIT (expected) | 9 modified files, 3 new (`app/integrations/object_storage.py`, `app/services/ports/object_storage.py`, `tests/integration/test_object_storage.py`), plus this report |
+| 1 | Uncommitted changes | PENDING COMMIT (expected) | 17 modified files, 3 new (`app/services/avatar_service.py`, `app/db/alembic/versions/0008_player_avatar.py`, `tests/e2e/test_avatar.py`), plus this report |
 | 2 | File naming | PASS | `tasks/` and `specs/` files are prefixed (or README.md, MANIFEST.md) |
 | 3 | Context Summary | PASS | Given in chat |
-| 4 | Tests | PASS | 465 passed in 301 s |
+| 4 | Tests (`pytest --cov`) | PASS | 485 passed in 308 s |
 | 5 | `ruff check .` | PASS | All checks passed |
-| 6 | `ruff format --check .` | PASS | 162 files already formatted |
-| 7 | `mypy .` | PASS | No issues in 157 source files |
-| 8 | Coverage | PASS | Total 98% (CI threshold 85%); `integrations/object_storage.py` 92%, port 100% |
-| 9 | OWASP Top 10 | PASS | Manual review of the diff: non-local endpoint must be https; built-in key used only for a local endpoint; upload URL signs content type and length; unsigned download is refused; storage errors log the exception type only; compose ports bound to loopback |
+| 6 | `ruff format --check .` | PASS | 165 files already formatted |
+| 7 | `mypy app tests scripts` | PASS | No issues in 160 source files |
+| 8 | Coverage | PASS | Total 98%; `services/avatar_service.py` 97% (line 93 not covered), `core/security.py` 100%, migration 0008 100% |
+| 9 | OWASP Top 10 | PASS | Manual review of the diff: upload key is bound to its user by HMAC; a parent reaches only their own dependent; a child login gets 403; content type, size and leading bytes are checked on a copy of the object; ticket routes are rate limited |
 | 10 | Self-review against GOLDEN-PRINCIPLES.md | PASS | No blocking issue |
-| - | `lint-imports` (with `PYTHONUTF8=1`) | PASS | 6 contracts kept, 0 broken (includes the new boto3 contract) |
+| - | `lint-imports` | PASS | 6 contracts kept, 0 broken |
 | - | `uv lock --check` | PASS | Lock file matches |
 | - | `pip-audit` | PASS | No known vulnerabilities |
-| - | TODO/FIXME/HACK (`app`, `tests`, `scripts`) | PASS | None |
+| - | TODO/FIXME/HACK (`app`, `tests`) | PASS | None |
 
 **Result:** PASS (no blocking issues).
 
 ### Notes (not blocking)
-- `presign_put` and `presign_get` do not map errors. With AWS and no usable instance role, signing raises a botocore error that becomes a 500, not `502 STORAGE_UNAVAILABLE`.
-- `DEVELOPMENT.md` documents `UMS_UPLOAD_LIMIT` and the URL lifetimes; nothing reads these settings yet, and `build_storage` is not yet wired into the container. Later slice 9 tasks are expected to use them.
-- The URL lifetimes accept zero or negative values.
-- Uncovered lines 96, 99->102 and 114 in the adapter are error and empty-object branches.
+- A file can be left under `avatars/` with no database reference: if `inspect` fails after the copy, if the dependent disappears before the row lock, or if the final transaction fails. The documented bucket rule only cleans `uploads/`.
+- The confirm routes have no upload-specific limit; only the default per-user limit applies.
 
 ### Not verified
-- GitHub Actions on this change, including pulling and starting versitygw there.
-- Behaviour against AWS S3; only the local server was exercised.
+- GitHub Actions on this change.
+- Behaviour against AWS S3; the avatar tests use the in-memory `FakeStorage`.
+- No manual end-to-end upload through a running application and the local S3 server.

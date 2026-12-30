@@ -16,6 +16,7 @@ from app.repositories.identity_repo import IdentityRepository
 from app.repositories.player_repo import PlayerRepository
 from app.services.account_mail import queue_mail
 from app.services.audit_service import AuditService
+from app.services.avatar_service import AvatarUrls
 
 CHILD_EDITABLE = frozenset({"school", "timezone"})
 
@@ -56,8 +57,11 @@ class TrainerView:
 
 
 class UserService:
-    def __init__(self, db: Database, passwords: Passwords, audit: AuditService) -> None:
+    def __init__(
+        self, db: Database, passwords: Passwords, audit: AuditService, avatar_urls: AvatarUrls
+    ) -> None:
         self._db, self._passwords, self._audit = db, passwords, audit
+        self._avatar_urls = avatar_urls
 
     async def get_me(self, user_id: UUID) -> MeView:
         async with self._db.transaction() as session:
@@ -65,8 +69,14 @@ class UserService:
             principal = await repo.get_principal(user_id)
             user = await repo.get_user(user_id)
             profile = await repo.get_profile(user_id)
-        if principal is None or user is None or profile is None:
-            raise NotFoundError()
+            if principal is None or user is None or profile is None:
+                raise NotFoundError()
+            # A child's avatar is on the player profile, where the parent sets it.
+            avatar_key = (
+                await PlayerRepository(session).avatar_key_of_login(user_id)
+                if principal.is_child
+                else profile.avatar_key
+            )
         return MeView(
             id=user.id,
             role=user.role,
@@ -85,7 +95,7 @@ class UserService:
                 phone=profile.phone,
                 school=profile.school,
                 timezone=profile.timezone,
-                avatar_url=None,  # object storage arrives with the uploads slice
+                avatar_url=self._avatar_urls.of(avatar_key),
             ),
         )
 

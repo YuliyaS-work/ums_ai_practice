@@ -6,6 +6,7 @@ import httpx
 from app.bootstrap import Container
 from app.core.enums import Role, UserStatus
 from app.core.ids import new_id
+from app.services.avatar_service import AvatarUrls
 from app.services.dependent_service import DependentService
 from tests.e2e.test_dependents import PLAYERS, parent
 from tests.factories import (
@@ -60,7 +61,9 @@ async def test_future_commitments_block_removal(
         async def blocking_rsvp_ids(self, trainer_id: UUID, player_profile_id: UUID) -> list[UUID]:
             return [rsvp]
 
-    container.dependents = DependentService(container.db, container.clock, [Booked()])
+    container.dependents = DependentService(
+        container.db, container.clock, AvatarUrls(container.storage, 900), [Booked()]
+    )
     for url in (f"{PLAYERS}/{child}/trainers/{trainer.id}", f"{PLAYERS}/{child}"):
         response = await client.delete(url, headers=auth)
         assert response.status_code == 409

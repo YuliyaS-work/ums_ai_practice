@@ -131,6 +131,7 @@ class PlayerProfile(Timestamps, Base):
     gender: Mapped[Gender] = mapped_column(pg_enum(Gender, "gender"))
     school: Mapped[str | None]
     jersey_number: Mapped[str | None]
+    avatar_key: Mapped[str | None]
     is_dependent: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     emergency_contact_name: Mapped[str | None]
     emergency_contact_phone: Mapped[str | None]

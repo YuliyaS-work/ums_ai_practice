@@ -11,6 +11,7 @@ from app.core.ids import new_id
 from app.models.identity import (
     CoachProfile,
     PlayerProfile,
+    Profile,
     TrainerPlayerLink,
     TrainerProfile,
     User,
@@ -95,6 +96,34 @@ class PlayerRepository:
                 PlayerProfile.is_dependent,
                 PlayerProfile.deleted_at.is_(None),
             )
+        )
+
+    async def lock_avatar_holder(
+        self, user_id: UUID, *, dependent_id: UUID | None
+    ) -> Profile | PlayerProfile | None:
+        """The row that holds the avatar: a dependent's player profile, otherwise the account's."""
+        if dependent_id is None:
+            return await self._s.scalar(
+                select(Profile)
+                .where(Profile.user_id == user_id)
+                .with_for_update(key_share=True)
+                .execution_options(populate_existing=True)
+            )
+        return await self._s.scalar(
+            select(PlayerProfile)
+            .where(
+                PlayerProfile.id == dependent_id,
+                PlayerProfile.owner_user_id == user_id,
+                PlayerProfile.is_dependent,
+                PlayerProfile.deleted_at.is_(None),
+            )
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+
+    async def avatar_key_of_login(self, user_id: UUID) -> str | None:
+        return await self._s.scalar(
+            select(PlayerProfile.avatar_key).where(PlayerProfile.login_user_id == user_id)
         )
 
     async def dependents_page(

@@ -113,3 +113,24 @@ def test_a_client_hash_cannot_be_used_as_a_token_signature() -> None:
 
     with pytest.raises(NotAuthenticatedError):
         codec(clock).decode_access(f"{unsigned}.{b64url(bytes.fromhex(digest))}")
+
+
+def test_upload_key_belongs_to_its_issuer_only() -> None:
+    codec = TokenCodec(SECRET, 900, FakeClock(datetime.now(UTC)))
+    owner = new_id()
+    key = codec.new_upload_key(owner)
+    nonce, tag = key.removeprefix("uploads/").split("-")
+
+    def changed(part: str) -> str:
+        return part[:-1] + ("0" if part[-1] != "0" else "1")
+
+    assert codec.owns_upload_key(owner, key)
+    assert not codec.owns_upload_key(new_id(), key)
+    for other in (
+        f"uploads/{changed(nonce)}-{tag}",
+        f"uploads/{nonce}-{changed(tag)}",
+        f"uploads/{nonce}-{tag}\n",
+        "uploads/\u00e9-\u00e9",
+        "",
+    ):
+        assert not codec.owns_upload_key(owner, other)

@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import hmac
+import re
 import secrets
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +25,7 @@ MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 128
 ZXCVBN_MAX_LENGTH = 72
 MIN_SCORE = 3
+_UPLOAD_KEY = re.compile(r"uploads/([0-9a-f]{32})-([0-9a-f]{32})")
 
 
 class Passwords:
@@ -95,6 +97,7 @@ class TokenCodec:
         self._pseudonym_key = hmac.new(
             secret.encode(), b"client-pseudonym", hashlib.sha256
         ).digest()
+        self._upload_key = hmac.new(secret.encode(), b"upload-key", hashlib.sha256).digest()
         self._ttl = timedelta(seconds=access_ttl_seconds)
         self._clock = clock
         self.access_ttl_seconds = access_ttl_seconds
@@ -133,6 +136,21 @@ class TokenCodec:
 
     def new_opaque_token(self) -> str:
         return secrets.token_urlsafe(32)
+
+    def new_upload_key(self, user_id: UUID) -> str:
+        """Random-looking and free of personal data, yet only its owner can confirm it."""
+        nonce = secrets.token_hex(16)
+        return f"uploads/{nonce}-{self._upload_tag(user_id, nonce)}"
+
+    def owns_upload_key(self, user_id: UUID, key: str) -> bool:
+        match = _UPLOAD_KEY.fullmatch(key)
+        return match is not None and hmac.compare_digest(
+            match[2], self._upload_tag(user_id, match[1])
+        )
+
+    def _upload_tag(self, user_id: UUID, nonce: str) -> str:
+        message = f"{user_id}:{nonce}".encode()
+        return hmac.new(self._upload_key, message, hashlib.sha256).hexdigest()[:32]
 
     @staticmethod
     def hash_token(token: str) -> str:

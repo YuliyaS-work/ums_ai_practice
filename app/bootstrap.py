@@ -21,6 +21,7 @@ from app.services.audit_partitions import AuditPartitions
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
 from app.services.availability_service import AvailabilityService
+from app.services.avatar_service import AvatarService, AvatarUrls
 from app.services.child_login_service import ChildLoginService
 from app.services.dependent_service import DependentService
 from app.services.feature_flag_service import FeatureFlagService
@@ -56,6 +57,8 @@ class Container:
     child_logins: ChildLoginService
     approvals: ApprovalService
     availability: AvailabilityService
+    storage: ObjectStorage
+    avatars: AvatarService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -102,7 +105,10 @@ def build_storage(settings: Settings) -> ObjectStorage:
 
 
 def build_container(
-    settings: Settings, clock: Clock | None = None, email_sender: EmailSender | None = None
+    settings: Settings,
+    clock: Clock | None = None,
+    email_sender: EmailSender | None = None,
+    storage: ObjectStorage | None = None,
 ) -> Container:
     clock = clock or SystemClock()
     engine = create_engine(settings)
@@ -118,6 +124,8 @@ def build_container(
     audit = AuditService(db)
     auth = AuthService(db, passwords, tokens, audit, clock, settings.refresh_token_ttl_days)
     sender = email_sender or _smtp_sender(settings)
+    storage = storage or build_storage(settings)
+    avatar_urls = AvatarUrls(storage, settings.download_url_ttl_seconds)
     return Container(
         settings=settings,
         clock=clock,
@@ -128,16 +136,18 @@ def build_container(
         passwords=passwords,
         audit=audit,
         auth=auth,
-        users=UserService(db, passwords, audit),
+        users=UserService(db, passwords, audit, avatar_urls),
         mail=AccountMail(db, tokens, sender, clock, settings.app_base_url),
         recovery=RecoveryService(db, passwords, tokens, audit, clock),
         share_links=ShareLinkService(db, tokens, clock),
         registration=RegistrationService(db, passwords, tokens, audit, auth, clock),
         notifications=NotificationMail(db, sender, clock),
-        dependents=DependentService(db, clock),
+        dependents=DependentService(db, clock, avatar_urls),
         child_logins=ChildLoginService(db, passwords, audit, clock),
         approvals=ApprovalService(db, clock),
         availability=AvailabilityService(db),
+        storage=storage,
+        avatars=AvatarService(db, storage, tokens, clock, settings.upload_url_ttl_seconds),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),

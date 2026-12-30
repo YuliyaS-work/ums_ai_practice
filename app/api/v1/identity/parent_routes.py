@@ -7,6 +7,7 @@ from app.api.deps import ContainerDep, ParentScope, ParentScopeDep
 from app.api.errors import error_responses
 from app.api.v1.identity.schemas import (
     AddTrainerRequest,
+    AvatarUploadRequest,
     ChildLoginOut,
     ChildLoginRequest,
     DependentCreate,
@@ -15,6 +16,8 @@ from app.api.v1.identity.schemas import (
     Page,
     PageParams,
     TrainerLinkOut,
+    UploadConfirmRequest,
+    UploadTicket,
 )
 
 router = APIRouter(prefix="/me/players", tags=["dependents"])
@@ -168,3 +171,36 @@ async def disable_child_login(
     profile_id: UUID, container: ContainerDep, scope: ParentScopeDep
 ) -> None:
     await container.child_logins.disable(scope.user_id, profile_id)
+
+
+@router.put(
+    "/{profile_id}/avatar",
+    response_model=UploadTicket,
+    summary="Start an avatar upload for a dependent",
+    responses=error_responses(401, 403, 404, 422, 429),
+)
+async def start_dependent_avatar_upload(
+    profile_id: UUID, payload: AvatarUploadRequest, container: ContainerDep, scope: ParentScopeDep
+) -> UploadTicket:
+    await container.limiter.check(container.settings.upload_limit, "upload", str(scope.user_id))
+    await container.dependents.get(scope.user_id, profile_id)  # 404 unless it is theirs
+    ticket = container.avatars.ticket(scope.user_id, **payload.model_dump())
+    return UploadTicket.model_validate(ticket)
+
+
+@router.post(
+    "/{profile_id}/avatar/confirm",
+    response_model=DependentResponse,
+    summary="Finish an avatar upload for a dependent",
+    responses=error_responses(401, 403, 404, 422, 429, 502),
+)
+async def confirm_dependent_avatar(
+    profile_id: UUID,
+    payload: UploadConfirmRequest,
+    container: ContainerDep,
+    scope: ParentScopeDep,
+) -> DependentResponse:
+    await container.avatars.confirm(scope.user_id, payload.key, dependent_id=profile_id)
+    return DependentResponse.model_validate(
+        await container.dependents.get(scope.user_id, profile_id)
+    )

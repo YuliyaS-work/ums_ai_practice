@@ -17,6 +17,7 @@ from app.db.unit_of_work import Database
 from app.models.identity import PlayerProfile, TrainerPlayerLink
 from app.repositories.identity_repo import IdentityRepository
 from app.repositories.player_repo import PlayerRepository
+from app.services.avatar_service import AvatarUrls
 from app.services.child_login_service import LoginView
 from app.services.ports.commitments import CommitmentChecker
 
@@ -43,6 +44,7 @@ class DependentView:
     token_spend_requires_approval: bool
     trainers: list[TrainerLinkView]
     login: LoginView | None = None
+    avatar_url: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,9 @@ def link_view(link: TrainerPlayerLink, business_name: str) -> TrainerLinkView:
     return TrainerLinkView(link.trainer_id, business_name, link.source, link.status, link.linked_at)
 
 
-async def views(repo: PlayerRepository, profiles: list[PlayerProfile]) -> list[DependentView]:
+async def views(
+    repo: PlayerRepository, profiles: list[PlayerProfile], avatar_urls: AvatarUrls
+) -> list[DependentView]:
     links: dict[UUID, list[TrainerLinkView]] = defaultdict(list)
     for link, name in await repo.links_of([p.id for p in profiles]):
         links[link.player_profile_id].append(link_view(link, name))
@@ -84,6 +88,7 @@ async def views(repo: PlayerRepository, profiles: list[PlayerProfile]) -> list[D
             p.token_spend_requires_approval,
             links[p.id],
             logins.get(p.id),
+            avatar_urls.of(p.avatar_key),
         )
         for p in profiles
     ]
@@ -94,9 +99,11 @@ class DependentService:
         self,
         db: Database,
         clock: Clock,
+        avatar_urls: AvatarUrls,
         commitment_checkers: Sequence[CommitmentChecker] = (),
     ) -> None:
         self._db, self._clock = db, clock
+        self._avatar_urls = avatar_urls
         self._checkers = commitment_checkers
 
     async def create(
@@ -120,7 +127,7 @@ class DependentService:
             await session.flush()
             for trainer_id in dict.fromkeys(trainer_ids):
                 await self._link_trainer(repo, user_id, profile.id, trainer_id)
-            return (await views(repo, [profile]))[0]
+            return (await views(repo, [profile], self._avatar_urls))[0]
 
     async def list_dependents(
         self, user_id: UUID, *, cursor: str | None, limit: int
@@ -131,12 +138,15 @@ class DependentService:
             page = paginate(
                 await repo.dependents_page(user_id, after, limit), limit, lambda p: p.id
             )
-            return CursorPage(await views(repo, page.items), page.next_cursor, page.has_more)
+            return CursorPage(
+                await views(repo, page.items, self._avatar_urls), page.next_cursor, page.has_more
+            )
 
     async def get(self, user_id: UUID, profile_id: UUID) -> DependentView:
         async with self._db.transaction() as session:
             repo = PlayerRepository(session)
-            return (await views(repo, [await self._owned(repo, user_id, profile_id)]))[0]
+            profile = await self._owned(repo, user_id, profile_id)
+            return (await views(repo, [profile], self._avatar_urls))[0]
 
     async def update(
         self, user_id: UUID, profile_id: UUID, changes: dict[str, Any]
@@ -150,7 +160,7 @@ class DependentService:
             for name, value in changes.items():
                 setattr(profile, name, value)
             await session.flush()
-            return (await views(repo, [profile]))[0]
+            return (await views(repo, [profile], self._avatar_urls))[0]
 
     async def add_trainer(
         self, user_id: UUID, profile_id: UUID, trainer_id: UUID

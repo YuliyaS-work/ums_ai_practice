@@ -159,6 +159,23 @@ class UpdateMeRequest(RequestModel):
         return value
 
 
+class AvatarUploadRequest(RequestModel):
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
+    size_bytes: int = Field(gt=0, le=5 * 1024 * 1024)
+
+
+class UploadTicket(ResponseModel):
+    upload_url: str
+    method: Literal["PUT"] = "PUT"
+    headers: dict[str, str]
+    key: str
+    expires_at: datetime
+
+
+class UploadConfirmRequest(RequestModel):
+    key: str = Field(min_length=1, max_length=512)
+
+
 class AuthResponse(ResponseModel):
     tokens: TokenPair
     user: MeResponse
@@ -297,6 +314,7 @@ class DependentResponse(ResponseModel):
     emergency_contact_name: str | None
     emergency_contact_phone: str | None
     token_spend_requires_approval: bool
+    avatar_url: str | None
     login: ChildLoginOut | None
     trainers: list[TrainerLinkOut]
 
