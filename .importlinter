@@ -71,3 +71,19 @@ source_modules =
 forbidden_modules =
     uuid_utils
 allow_indirect_imports = True
+
+[importlinter:contract:boto3]
+name = only integrations.object_storage imports boto3
+type = forbidden
+source_modules =
+    app.api
+    app.services
+    app.repositories
+    app.models
+    app.jobs
+    app.db
+    app.core
+forbidden_modules =
+    boto3
+    botocore
+allow_indirect_imports = True

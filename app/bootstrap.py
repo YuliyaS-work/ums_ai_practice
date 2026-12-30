@@ -6,13 +6,14 @@ from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.clock import Clock, SystemClock
-from app.core.config import Settings
+from app.core.config import LOCAL_S3_KEY, Settings
 from app.core.rate_limit import RateLimiter
 from app.core.redis_pool import create_redis_pool
 from app.core.security import Passwords, TokenCodec
 from app.db.engine import create_engine
 from app.db.unit_of_work import Database
 from app.integrations.arq_queue import ArqJobQueue
+from app.integrations.object_storage import S3Storage
 from app.integrations.smtp_email import SmtpEmailSender
 from app.services.account_mail import AccountMail
 from app.services.approval_service import ApprovalService
@@ -27,6 +28,7 @@ from app.services.idempotency import IdempotencyGuard
 from app.services.notification_mail import NotificationMail
 from app.services.outbox_relay import OutboxRelay
 from app.services.ports.email_sender import EmailSender
+from app.services.ports.object_storage import ObjectStorage
 from app.services.recovery_service import RecoveryService
 from app.services.registration_service import RegistrationService
 from app.services.share_link_service import ShareLinkService
@@ -82,6 +84,20 @@ def _smtp_sender(settings: Settings) -> EmailSender:
         starttls=settings.smtp_starttls,
         username=settings.smtp_username,
         password=password.get_secret_value() if password else None,
+    )
+
+
+def build_storage(settings: Settings) -> ObjectStorage:
+    access = settings.s3_access_key
+    secret = settings.s3_secret_key.get_secret_value() if settings.s3_secret_key else None
+    if access is None and settings.local_storage:
+        access = secret = LOCAL_S3_KEY
+    return S3Storage(
+        settings.s3_bucket,
+        region=settings.s3_region,
+        endpoint_url=settings.s3_endpoint_url or None,
+        access_key=access,
+        secret_key=secret,
     )
 
 

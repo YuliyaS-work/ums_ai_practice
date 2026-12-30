@@ -5,6 +5,8 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# The built-in key of the compose storage server, used only for a local endpoint.
+LOCAL_S3_KEY = "ums-local"
 
 
 class Settings(BaseSettings):
@@ -44,6 +46,29 @@ class Settings(BaseSettings):
     smtp_starttls: bool = False
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
+
+    s3_endpoint_url: str | None = "http://localhost:7070"  # empty for AWS itself
+    s3_bucket: str = "ums"
+    s3_region: str = "us-east-1"
+    s3_access_key: str | None = None  # unset for AWS: the instance role is used
+    s3_secret_key: SecretStr | None = None
+    upload_url_ttl_seconds: int = 300
+    download_url_ttl_seconds: int = 900
+    upload_limit: str = "20/hour"  # per user
+
+    @property
+    def local_storage(self) -> bool:
+        return urlsplit(self.s3_endpoint_url or "").hostname in LOCAL_HOSTS
+
+    @model_validator(mode="after")
+    def safe_storage(self) -> "Settings":
+        """Signed URLs grant access, so they must not cross a network in clear text."""
+        url = self.s3_endpoint_url
+        if url and not self.local_storage and urlsplit(url).scheme != "https":
+            raise ValueError("UMS_S3_ENDPOINT_URL must be https unless its host is local")
+        if bool(self.s3_access_key) != bool(self.s3_secret_key):
+            raise ValueError("Set UMS_S3_ACCESS_KEY and UMS_S3_SECRET_KEY together, or neither")
+        return self
 
     @model_validator(mode="after")
     def safe_email_links(self) -> "Settings":

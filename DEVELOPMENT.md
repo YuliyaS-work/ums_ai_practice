@@ -8,7 +8,7 @@
 ## Start
 
 ```bash
-docker compose up -d --wait        # PostgreSQL on 5433, Redis on 6380, Mailpit on 1025
+docker compose up -d --wait        # PostgreSQL on 5433, Redis on 6380, Mailpit on 1025, S3 on 7070
 uv sync
 export UMS_JWT_SECRET="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 uv run alembic upgrade head
@@ -33,6 +33,27 @@ Mailpit catches everything; read it at <http://localhost:8025>.
 | `UMS_SMTP_HOST`, `UMS_SMTP_PORT` | `localhost`, `1025` | SMTP server |
 | `UMS_SMTP_STARTTLS` | `false` | Must be `true` for any host that is not local |
 | `UMS_SMTP_USERNAME`, `UMS_SMTP_PASSWORD` | unset | Credentials, if the server needs them. Set both or neither |
+
+## File storage
+
+Uploads go to S3-compatible storage through signed URLs. Locally, `compose.yaml` runs versitygw
+with the buckets `ums` and `ums-test`.
+
+| Setting | Default | Meaning |
+|:---|:---|:---|
+| `UMS_S3_ENDPOINT_URL` | `http://localhost:7070` | Empty for AWS itself. Must be `https` unless the host is local |
+| `UMS_S3_BUCKET` | `ums` | Bucket name |
+| `UMS_S3_REGION` | `us-east-1` | Region |
+| `UMS_S3_ACCESS_KEY`, `UMS_S3_SECRET_KEY` | unset | Set both or neither. Unset: the built-in local key for a local endpoint, otherwise the instance role |
+| `UMS_UPLOAD_URL_TTL_SECONDS` | `300` | Lifetime of an upload URL |
+| `UMS_DOWNLOAD_URL_TTL_SECONDS` | `900` | Lifetime of a download URL |
+| `UMS_UPLOAD_LIMIT` | `20/hour` | Upload tickets per user |
+
+A deployment must configure on the bucket:
+
+- private bucket, encryption at rest;
+- CORS allowing `PUT` and `GET` from the client application's origin;
+- a lifecycle rule that deletes objects under `uploads/` after one day (abandoned uploads).
 
 ## Checks
 
