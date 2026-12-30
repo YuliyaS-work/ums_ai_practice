@@ -69,7 +69,7 @@ authoritative, except where architecture §8 or a gap below says otherwise.
 | FR-111 | US-01.11 Edit own profile | Role, status, email not patchable; avatar at most 5 MB, two-phase upload | Medium | G-05 |
 | FR-112 | US-01.12 Deactivate / reactivate | Existing tokens stop working on the next request; history untouched; audited | High | - |
 | FR-113 | US-01.13 GDPR erasure | Anonymised in place, dependents included; original email found nowhere | High | G-11, G-12 |
-| FR-114 | US-01.14 Portal branding | Valid hex colours; logo at most 2 MB; SVG sanitised; public endpoint cached 5 min | Low | G-05, G-14 |
+| FR-114 | ~~US-01.14 Portal branding~~ **Out of scope: not built (user decision, 2026-12-30)** | - | - | - |
 
 ### In scope but without a user story
 
@@ -140,7 +140,7 @@ Columns are in Epic §7 and Epic-07 §7. This table lists relations and required
 | Service | Purpose | Methods |
 |:---|:---|:---|
 | `AuthService` | Sessions and credentials | login, refresh, logout, request/confirm reset, verify email, change password |
-| `UserService` | Accounts, profiles, dependents, branding, erasure | provision trainer, list, update, deactivate, reactivate, erase, manage dependents |
+| `UserService` | Accounts, profiles, dependents, erasure | provision trainer, list, update, deactivate, reactivate, erase, manage dependents |
 | `ShareLinkService` | Invitations and registration | issue, list, deactivate, preview, redeem |
 | `AvailabilityService` | Weekly windows | get, replace, check_conflict |
 | `ApprovalService` | Child purchases | request, approve, deny, expire |
@@ -158,8 +158,8 @@ Full table in Epic §8. Endpoints it omits are listed in G-05.
 | Own account | `/api/v1/me`, `/me/avatar`, `/me/availability`, `/me/contexts` | Self-service |
 | Dependents | `/api/v1/me/players/*` | Child profiles and trainer links |
 | Approvals | `/api/v1/me/approvals/*` | Approve or deny child purchases |
-| Trainer | `/api/v1/trainer/share-links`, `/players/{id}/availability`, `/branding` | Invitations, scheduling data, branding |
-| Public | `/api/v1/public/share-links/{code}`, `/public/trainers/{slug}/branding` | Unauthenticated previews |
+| Trainer | `/api/v1/trainer/share-links`, `/players/{id}/availability`, `/coaches` | Invitations, scheduling data, coaches |
+| Public | `/api/v1/public/share-links/{code}` | Unauthenticated previews |
 | Admin | `/api/v1/admin/users/*` | Directory, provisioning, lifecycle, impersonation |
 
 ### Implementation order
@@ -174,7 +174,7 @@ Each slice includes its migration, repository, service, routes, schemas, and tes
 - [ ] **6. Dependents and trainer links** (FR-103, FR-104, FR-202)
 - [ ] **7. Child login and approvals** (FR-105, FR-106). *Waits for G-02*
 - [ ] **8. Availability** (FR-109, FR-110)
-- [ ] **9. Profiles, uploads, branding** (FR-111, FR-114, FR-204)
+- [x] **9. Profiles and uploads** (FR-111, FR-204). Branding (FR-114) is out of scope (user decision, 2026-12-30)
 - [ ] **10. Admin directory and lifecycle** (FR-201, FR-112)
 - [ ] **11. Impersonation** (FR-107)
 - [ ] **12. GDPR erasure:** last, because it must cover every table above (FR-113). *Waits for G-11*
@@ -203,7 +203,7 @@ through the transactional outbox (architecture §4).
 
 | Check | Status |
 |:---|:---|
-| All 14 user stories mapped | Yes, FR-101 to FR-114 |
+| All 14 user stories mapped | Yes, FR-101 to FR-114; FR-114 is out of scope |
 | Happy paths and error cases | Yes, in the linked acceptance criteria |
 | Edge cases | Partly; see the gaps below |
 | Security requirements | Yes, except G-02, G-11, and G-12 |

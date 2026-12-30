@@ -26,3 +26,8 @@ async def purge_expired_tokens(ctx: dict[str, Any]) -> None:
 @resilient
 async def expire_purchase_approvals(ctx: dict[str, Any]) -> None:
     await ctx["container"].approvals.expire()
+
+
+@resilient
+async def delete_stored_object(ctx: dict[str, Any], payload: dict[str, str]) -> None:
+    await ctx["container"].storage.delete(payload["key"])

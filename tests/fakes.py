@@ -1,9 +1,10 @@
 import asyncio
 import re
 
-from app.core.errors import AppError
+from app.core.errors import AppError, ExternalServiceError
 from app.services.ports.approvals import Purchase
 from app.services.ports.email_sender import Email, EmailDeliveryError
+from app.services.ports.object_storage import StoredObject
 
 TOKEN_IN_LINK = re.compile(r"#token=([A-Za-z0-9_-]+)")
 
@@ -35,3 +36,37 @@ class FakeExecutor:
             raise self.failure
         await asyncio.sleep(0.05)  # holds the transaction open, so parallel approvals overlap
         self.done.append(purchase)
+
+
+class FakeStorage:
+    def __init__(self) -> None:
+        self.objects: dict[str, tuple[bytes, str]] = {}
+        self.signing_fails = False
+
+    async def presign_put(
+        self, key: str, *, content_type: str, size_bytes: int, ttl_seconds: int
+    ) -> str:
+        return self._signed(f"https://storage.test/{key}?put")
+
+    async def presign_get(self, key: str, *, ttl_seconds: int) -> str:
+        return self._signed(f"https://storage.test/{key}?get")
+
+    def _signed(self, url: str) -> str:
+        if self.signing_fails:
+            raise ExternalServiceError("STORAGE_UNAVAILABLE", "File storage is unavailable")
+        return url
+
+    async def inspect(self, key: str) -> StoredObject | None:
+        if key not in self.objects:
+            return None
+        body, content_type = self.objects[key]
+        return StoredObject(len(body), content_type, body[:12])
+
+    async def copy(self, source: str, target: str) -> bool:
+        if source not in self.objects:
+            return False
+        self.objects[target] = self.objects[source]
+        return True
+
+    async def delete(self, key: str) -> None:
+        self.objects.pop(key, None)

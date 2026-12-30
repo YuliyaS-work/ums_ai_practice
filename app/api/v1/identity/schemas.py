@@ -24,7 +24,16 @@ from app.core.enums import (
     ShareLinkKind,
     UserStatus,
 )
+from app.core.timezones import require_timezone
+from app.services.avatar_service import MAX_AVATAR_BYTES
 from app.services.registration_service import Registration
+
+
+def _storable(value: str) -> str:
+    """PostgreSQL refuses NUL, and a lone surrogate cannot be encoded for hashing."""
+    if any(c == "\x00" or "\ud800" <= c <= "\udfff" for c in value):
+        raise ValueError("Contains characters that are not allowed")
+    return value
 
 
 class RequestModel(BaseModel):
@@ -33,10 +42,7 @@ class RequestModel(BaseModel):
     @field_validator("*", mode="before")
     @classmethod
     def storable_text(cls, value: object) -> object:
-        """PostgreSQL refuses NUL, and a lone surrogate cannot be encoded for hashing."""
-        if isinstance(value, str) and any(c == "\x00" or "\ud800" <= c <= "\udfff" for c in value):
-            raise ValueError("Contains characters that are not allowed")
-        return value
+        return _storable(value) if isinstance(value, str) else value
 
 
 class ResponseModel(BaseModel):
@@ -138,6 +144,41 @@ class MeResponse(ResponseModel):
     player_profile_id: UUID | None
     impersonated_by: UUID | None
     profile: ProfileOut
+
+
+Timezone = Annotated[str, AfterValidator(require_timezone)]
+
+
+class UpdateMeRequest(RequestModel):
+    first_name: Name | None = None
+    last_name: Name | None = None
+    phone: Phone | None = None
+    school: str | None = Field(default=None, max_length=200)
+    timezone: Timezone | None = None
+
+    @field_validator("first_name", "last_name", "timezone")
+    @classmethod
+    def not_null(cls, value: object) -> object:  # runs only for supplied fields
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
+
+
+class AvatarUploadRequest(RequestModel):
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
+    size_bytes: int = Field(gt=0, le=MAX_AVATAR_BYTES)
+
+
+class UploadTicket(ResponseModel):
+    upload_url: str
+    method: Literal["PUT"] = "PUT"
+    headers: dict[str, str]
+    key: str
+    expires_at: datetime
+
+
+class UploadConfirmRequest(RequestModel):
+    key: str = Field(min_length=1, max_length=512)
 
 
 class AuthResponse(ResponseModel):
@@ -278,6 +319,7 @@ class DependentResponse(ResponseModel):
     emergency_contact_name: str | None
     emergency_contact_phone: str | None
     token_spend_requires_approval: bool
+    avatar_url: str | None
     login: ChildLoginOut | None
     trainers: list[TrainerLinkOut]
 
@@ -342,3 +384,44 @@ class AvailabilityRequest(RequestModel):
 class AvailabilityResponse(ResponseModel):
     timezone: str
     windows: list[AvailabilityWindowModel]
+
+
+# `storable_text` does not look inside lists, so list items are checked here.
+Certification = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_storable)]
+
+
+class CoachProfileOut(ResponseModel):
+    id: UUID  # coach_profiles.id, the trainer-coach association
+    trainer_id: UUID
+    bio: str | None
+    credentials: str | None
+    certifications: list[str]
+    is_public: bool
+    is_active: bool
+    joined_at: datetime
+
+
+class CoachProfileUpdate(RequestModel):
+    bio: str | None = Field(default=None, max_length=2000)
+    credentials: str | None = Field(default=None, max_length=2000)
+    certifications: list[Certification] | None = Field(default=None, max_length=20)
+    is_public: bool | None = None
+
+    @field_validator("certifications", "is_public")
+    @classmethod
+    def not_null(cls, value: object) -> object:  # runs only for supplied fields
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
+
+
+class CoachFilter(PageParams):
+    is_active: bool = True
+
+
+class CoachSummary(CoachProfileOut):
+    user_id: UUID
+    first_name: str
+    last_name: str
+    email: str  # plain str on output, as in MeResponse
+    phone: str | None

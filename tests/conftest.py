@@ -10,5 +10,6 @@ os.environ.setdefault(
     "postgresql+asyncpg://migrator:migrator@localhost:5433/ums_test",
 )
 os.environ.setdefault("UMS_REDIS_URL", "redis://localhost:6380/1")
+os.environ.setdefault("UMS_S3_BUCKET", "ums-test")
 
 pytest_plugins = ["tests.fixtures_db", "tests.fixtures_app"]

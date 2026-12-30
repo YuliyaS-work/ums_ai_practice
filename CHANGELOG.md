@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Identity API: people edit their own profile, with validated timezones (`PATCH /me`)
+- Identity API: avatar upload and confirm for users, and by a parent for a dependent
+- Identity API: coaches read and edit their coach profile; a trainer lists their coaches
+
 ### Changed
 - Require Context Summary + Next Steps in the chat (never written into task/spec artifacts) and codify it in AGENTS.md (5b9f95e)
 

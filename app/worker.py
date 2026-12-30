@@ -56,6 +56,7 @@ class DefaultWorker:
         emails.send_welcome_email,
         emails.notify_parent_share_link_blocked,
         emails.notify_parent_approval_request,
+        maintenance.delete_stored_object,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         # Daily and at start-up rather than monthly: idempotent, and a missed run cannot hurt.
