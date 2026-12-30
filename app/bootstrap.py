@@ -23,6 +23,7 @@ from app.services.auth_service import AuthService
 from app.services.availability_service import AvailabilityService
 from app.services.avatar_service import AvatarService, AvatarUrls
 from app.services.child_login_service import ChildLoginService
+from app.services.coach_service import CoachService
 from app.services.dependent_service import DependentService
 from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
@@ -59,6 +60,7 @@ class Container:
     availability: AvailabilityService
     storage: ObjectStorage
     avatars: AvatarService
+    coaches: CoachService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -146,6 +148,7 @@ def build_container(
         child_logins=ChildLoginService(db, passwords, audit, clock),
         approvals=ApprovalService(db, clock),
         availability=AvailabilityService(db),
+        coaches=CoachService(db),
         storage=storage,
         avatars=AvatarService(db, storage, tokens, clock, settings.upload_url_ttl_seconds),
         feature_flags=FeatureFlagService(db, redis),

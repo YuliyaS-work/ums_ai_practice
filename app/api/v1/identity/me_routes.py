@@ -2,10 +2,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from app.api.deps import ANYONE, Caller, ContainerDep, require
+from app.api.deps import ANYONE, Caller, CoachScopeDep, ContainerDep, require
 from app.api.errors import error_responses
 from app.api.v1.identity.schemas import (
     AvatarUploadRequest,
+    CoachProfileOut,
+    CoachProfileUpdate,
     MeResponse,
     Page,
     PageParams,
@@ -82,6 +84,32 @@ async def confirm_avatar(
 ) -> MeResponse:
     await container.avatars.confirm(principal.user_id, payload.key)
     return MeResponse.model_validate(await container.users.get_me(principal.user_id))
+
+
+@router.get(
+    "/coach-profile",
+    response_model=CoachProfileOut,
+    summary="Own coach profile",
+    responses=error_responses(401, 403, 404, 429),
+)
+async def get_coach_profile(container: ContainerDep, scope: CoachScopeDep) -> CoachProfileOut:
+    view = await container.coaches.own_profile(scope.trainer_id, scope.coach_user_id)
+    return CoachProfileOut.model_validate(view)
+
+
+@router.patch(
+    "/coach-profile",
+    response_model=CoachProfileOut,
+    summary="Edit own coach profile",
+    responses=error_responses(401, 403, 404, 422, 429),
+)
+async def update_coach_profile(
+    payload: CoachProfileUpdate, container: ContainerDep, scope: CoachScopeDep
+) -> CoachProfileOut:
+    view = await container.coaches.update_own(
+        scope.trainer_id, scope.coach_user_id, payload.model_dump(exclude_unset=True)
+    )
+    return CoachProfileOut.model_validate(view)
 
 
 @router.get(

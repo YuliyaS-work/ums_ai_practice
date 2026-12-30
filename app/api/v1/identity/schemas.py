@@ -28,16 +28,20 @@ from app.core.timezones import require_timezone
 from app.services.registration_service import Registration
 
 
+def _storable(value: str) -> str:
+    """PostgreSQL refuses NUL, and a lone surrogate cannot be encoded for hashing."""
+    if any(c == "\x00" or "\ud800" <= c <= "\udfff" for c in value):
+        raise ValueError("Contains characters that are not allowed")
+    return value
+
+
 class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     @field_validator("*", mode="before")
     @classmethod
     def storable_text(cls, value: object) -> object:
-        """PostgreSQL refuses NUL, and a lone surrogate cannot be encoded for hashing."""
-        if isinstance(value, str) and any(c == "\x00" or "\ud800" <= c <= "\udfff" for c in value):
-            raise ValueError("Contains characters that are not allowed")
-        return value
+        return _storable(value) if isinstance(value, str) else value
 
 
 class ResponseModel(BaseModel):
@@ -379,3 +383,32 @@ class AvailabilityRequest(RequestModel):
 class AvailabilityResponse(ResponseModel):
     timezone: str
     windows: list[AvailabilityWindowModel]
+
+
+# `storable_text` does not look inside lists, so list items are checked here.
+Certification = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_storable)]
+
+
+class CoachProfileOut(ResponseModel):
+    id: UUID  # coach_profiles.id, the trainer-coach association
+    trainer_id: UUID
+    bio: str | None
+    credentials: str | None
+    certifications: list[str]
+    is_public: bool
+    is_active: bool
+    joined_at: datetime
+
+
+class CoachProfileUpdate(RequestModel):
+    bio: str | None = Field(default=None, max_length=2000)
+    credentials: str | None = Field(default=None, max_length=2000)
+    certifications: list[Certification] | None = Field(default=None, max_length=20)
+    is_public: bool | None = None
+
+    @field_validator("certifications", "is_public")
+    @classmethod
+    def not_null(cls, value: object) -> object:  # runs only for supplied fields
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
