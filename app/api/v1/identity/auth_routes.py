@@ -2,7 +2,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
-from app.api.deps import ANYONE, Caller, ClientDep, ContainerDep, public, require
+from app.api.deps import (
+    ANYONE,
+    Caller,
+    ClientDep,
+    ContainerDep,
+    public,
+    register_access,
+    require,
+)
 from app.api.errors import error_responses
 from app.api.v1.identity.schemas import (
     AuthResponse,
@@ -12,10 +20,12 @@ from app.api.v1.identity.schemas import (
     PasswordResetConfirm,
     PasswordResetRequest,
     RefreshRequest,
+    RegisterRequest,
     TokenPair,
     VerifyEmailRequest,
 )
 from app.bootstrap import Container
+from app.core.errors import PermissionDeniedError
 from app.repositories.identity_repo import Principal
 from app.services.auth_service import ClientInfo
 
@@ -108,6 +118,30 @@ async def login(payload: LoginRequest, container: ContainerDep, client: ClientDe
     result = await container.auth.login(
         payload.identifier, payload.password.get_secret_value(), client
     )
+    me = await container.users.get_me(result.user_id)
+    return AuthResponse(
+        tokens=TokenPair.model_validate(result.tokens), user=MeResponse.model_validate(me)
+    )
+
+
+@router.post(
+    "/register",
+    status_code=201,
+    response_model=AuthResponse,
+    summary="Create an account through an invitation",
+    responses=error_responses(401, 403, 404, 409, 422, 429, 503),
+)
+async def register(
+    share_code: str,
+    container: ContainerDep,
+    client: ClientDep,
+    principal: Annotated[Principal | None, Depends(register_access)],
+    payload: RegisterRequest | None = None,
+) -> AuthResponse:
+    if principal is not None:
+        raise PermissionDeniedError()
+    data = (payload or RegisterRequest()).to_registration()
+    result = await container.registration.register(share_code, data, client)
     me = await container.users.get_me(result.user_id)
     return AuthResponse(
         tokens=TokenPair.model_validate(result.tokens), user=MeResponse.model_validate(me)

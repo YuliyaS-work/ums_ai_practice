@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -13,7 +13,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.enums import Role, ShareLinkKind, UserStatus
+from app.core.enums import Gender, Role, ShareLinkKind, UserStatus
+from app.services.registration_service import Registration
 
 
 class RequestModel(BaseModel):
@@ -176,3 +177,21 @@ class ShareLinkResponse(ResponseModel):
 class ShareLinkPreview(ResponseModel):
     business_name: str
     kind: ShareLinkKind
+
+
+class RegisterRequest(RequestModel):
+    """Which fields are required depends on the invitation: the service checks."""
+
+    email: Email | None = None
+    password: SuppliedPassword | None = None
+    first_name: Name | None = None
+    last_name: Name | None = None
+    birth_date: date | None = None
+    gender: Gender | None = None
+    player_profile_ids: list[UUID] | None = Field(default=None, max_length=50)
+
+    def to_registration(self) -> Registration:
+        data = self.model_dump()
+        if self.password is not None:
+            data["password"] = self.password.get_secret_value()
+        return Registration(**data)

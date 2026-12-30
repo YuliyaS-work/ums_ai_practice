@@ -30,7 +30,7 @@ Each has a default that the plan builds.
 | D8 | Coach of an inactive trainer redeems another trainer's link | Refused, `409 COACH_ALREADY_ASSIGNED`. No endpoint here ends a coach association, so the coach cannot move yet |
 | D9 | A used coach link opened again by the person who used it | `404`, like any invalid code |
 | D10 | `Idempotency-Key` on register or redeem? | No: the spec asks for none, and the guard would store issued tokens. `IdempotencyGuard` is not used; unique constraints prevent duplicates |
-| D11 | Registration limit | 10/hour per IP, setting `UMS_REGISTER_LIMIT_PER_IP` |
+| D11 | Registration limit | 60/hour per IP (decided by the user), setting `UMS_REGISTER_LIMIT_PER_IP` |
 
 Already decided by the user: a coach with a player account needs a second account with another email; the trainer is chosen per request (`?trainer_id=`; none of these endpoints needs it); skill level is per trainer (stays on `trainer_player_links`, never in a response); coaches lose access while their trainer is inactive (`get_principal` already does this).
 
@@ -884,7 +884,7 @@ async def send_welcome_email(ctx: dict[str, Any], payload: dict[str, str]) -> No
     await ctx["container"].notifications.welcome(UUID(payload["user_id"]))
 ```
 
-`config.py`: `register_limit_per_ip: str = "10/hour"`.
+`config.py`: `register_limit_per_ip: str = "60/hour"`.
 
 `deps.py`:
 
@@ -1943,7 +1943,7 @@ async def list_contexts(
 
 1. API spec, register: add `403 FORBIDDEN` for trainer and super admin tokens; a used coach link is `404` even for its user. Parent endpoints: `login` is `null` until slice 7. Mark A2 and A4 with the defaults D3 and D1, and keep "needs confirmation" on those still unanswered.
 2. Architecture, Epic-01 section: Epic-02 must register a `CommitmentChecker` (port in `app/services/ports/commitments.py`); registration events `send_welcome_email` and `notify_parent_share_link_blocked` carry ids only.
-3. `DEVELOPMENT.md`: add `UMS_REGISTER_LIMIT_PER_IP` (default `10/hour`) under Settings.
+3. `DEVELOPMENT.md`: add `UMS_REGISTER_LIMIT_PER_IP` (default `60/hour`) under Settings.
 4. Verify:
 
 ```bash

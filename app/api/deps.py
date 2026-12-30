@@ -97,6 +97,26 @@ def require(
     return authorize
 
 
+async def register_access(
+    container: ContainerDep,
+    client: ClientDep,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Principal | None:
+    """Public, or a signed-in player or coach. A child passes, to be refused by the service."""
+    await container.limiter.check(
+        container.settings.register_limit_per_ip,
+        "register-ip",
+        client.ip or "unknown",
+        fail_closed=True,
+    )
+    if credentials is None:
+        return None
+    return await require(Caller.PLAYER, Caller.COACH, Caller.CHILD)(container, credentials)
+
+
+register_access.__access__ = AccessRule(frozenset())  # type: ignore[attr-defined]
+
+
 @dataclass(frozen=True)
 class SuperAdminScope:
     """No tenant. Declared per route; there is no global bypass."""
