@@ -11,6 +11,7 @@ from app.api.v1.identity import (
     approval_routes,
     auth_routes,
     availability_routes,
+    coach_routes,
     me_routes,
     parent_routes,
     public_routes,
@@ -34,6 +35,7 @@ def api_router() -> APIRouter:
     router.include_router(availability_routes.router)
     router.include_router(admin_routes.router)
     router.include_router(trainer_routes.router)
+    router.include_router(coach_routes.router)
     router.include_router(public_routes.router)
     return router
 

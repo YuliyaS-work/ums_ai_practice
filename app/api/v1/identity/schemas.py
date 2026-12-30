@@ -412,3 +412,15 @@ class CoachProfileUpdate(RequestModel):
         if value is None:
             raise ValueError("Cannot be null")
         return value
+
+
+class CoachFilter(PageParams):
+    is_active: bool = True
+
+
+class CoachSummary(CoachProfileOut):
+    user_id: UUID
+    first_name: str
+    last_name: str
+    email: str  # plain str on output, as in MeResponse
+    phone: str | None
