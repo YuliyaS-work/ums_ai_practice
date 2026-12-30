@@ -15,6 +15,7 @@ from app.db.unit_of_work import Database
 from app.integrations.arq_queue import ArqJobQueue
 from app.integrations.smtp_email import SmtpEmailSender
 from app.services.account_mail import AccountMail
+from app.services.approval_service import ApprovalService
 from app.services.audit_partitions import AuditPartitions
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
@@ -50,6 +51,7 @@ class Container:
     notifications: NotificationMail
     dependents: DependentService
     child_logins: ChildLoginService
+    approvals: ApprovalService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -116,6 +118,7 @@ def build_container(
         notifications=NotificationMail(db, sender),
         dependents=DependentService(db, clock),
         child_logins=ChildLoginService(db, passwords, audit, clock),
+        approvals=ApprovalService(db, clock),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),

@@ -15,7 +15,7 @@ from app.models.identity import (
     TrainerProfile,
     User,
 )
-from tests.support import PASSWORD
+from tests.support import PASSWORD, new_username
 
 
 @dataclass(frozen=True)
@@ -123,3 +123,23 @@ async def sign_in(client: httpx.AsyncClient, account: Account) -> dict[str, str]
     )
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['tokens']['access_token']}"}
+
+
+@dataclass(frozen=True)
+class Family:
+    parent: Account
+    child: Account
+    child_profile_id: UUID
+    trainer: Account
+
+
+async def family(container: Container) -> Family:
+    """A verified parent and a child with a login, both training with one trainer."""
+    parent = await create_user(container, Role.PLAYER, verified=True)
+    child = await create_user(container, Role.PLAYER, username=new_username())
+    own = await create_player_profile(container, parent.id)
+    childs = await create_player_profile(container, parent.id, login_id=child.id, dependent=True)
+    trainer = await create_trainer(container)
+    await link(container, trainer.id, own)
+    await link(container, trainer.id, childs)
+    return Family(parent, child, childs, trainer)

@@ -14,6 +14,8 @@ from pydantic import (
 )
 
 from app.core.enums import (
+    ApprovalStatus,
+    ApprovalSubject,
     Gender,
     LinkSource,
     LinkStatus,
@@ -290,3 +292,23 @@ class TrainerContextOut(ResponseModel):
     business_name: str
     logo_url: str | None
     player_profiles: list[ProfileRefOut]
+
+
+class ApprovalResponse(ResponseModel):
+    id: UUID
+    player_profile_id: UUID
+    subject_type: ApprovalSubject
+    subject_id: UUID
+    amount_cents: int | None
+    currency: Literal["usd"] | None
+    token_amount: int | None
+    status: ApprovalStatus
+    requested_at: datetime
+    responded_at: datetime | None
+    expires_at: datetime
+    parent_note: str | None
+    checkout_url: str | None = None  # set when an approved USD purchase still needs payment
+
+
+class DenyRequest(RequestModel):
+    parent_note: str | None = Field(default=None, max_length=500)

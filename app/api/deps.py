@@ -16,6 +16,7 @@ from app.bootstrap import Container
 from app.core.enums import Role
 from app.core.errors import NotAuthenticatedError, NotFoundError, PermissionDeniedError
 from app.repositories.identity_repo import IdentityRepository, Principal
+from app.repositories.player_repo import PlayerRepository
 from app.services.auth_service import ClientInfo
 
 _bearer = HTTPBearer(auto_error=False)
@@ -210,3 +211,25 @@ async def parent_scope(
 
 
 ParentScopeDep = Annotated[ParentScope, Depends(parent_scope)]
+
+
+@dataclass(frozen=True)
+class ParentTrainerScope:
+    """A parent acting on their family within one trainer."""
+
+    user_id: UUID
+    trainer_id: UUID
+
+
+async def parent_trainer_scope(
+    container: ContainerDep,
+    principal: Annotated[Principal, Depends(require(Caller.PLAYER))],
+    trainer_id: Annotated[UUID, Query()],
+) -> ParentTrainerScope:
+    async with container.db.transaction() as session:
+        if not await PlayerRepository(session).parent_links(principal.user_id, trainer_id):
+            raise NotFoundError()
+    return ParentTrainerScope(principal.user_id, trainer_id)
+
+
+ParentTrainerScopeDep = Annotated[ParentTrainerScope, Depends(parent_trainer_scope)]
