@@ -25,6 +25,10 @@ class Account:
     username: str | None
 
 
+def new_email() -> str:
+    return f"{new_id().hex}@example.com"
+
+
 async def create_user(
     container: Container,
     role: Role,
@@ -33,6 +37,7 @@ async def create_user(
     username: str | None = None,
     status: UserStatus = UserStatus.ACTIVE,
     must_change_password: bool = False,
+    verified: bool = False,
 ) -> Account:
     user_id = new_id()
     if email is None and username is None:
@@ -47,6 +52,7 @@ async def create_user(
                 role=role,
                 status=status,
                 must_change_password=must_change_password,
+                is_email_verified=verified,
             )
         )
         await session.flush()

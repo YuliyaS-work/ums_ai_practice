@@ -393,6 +393,12 @@ Identity lock order, taken before the baseline order:
 | `PersonalDataEraser` | Erasure (baseline section 9) | every domain holding personal data |
 | `CommitmentChecker` | Refusing erasure, or removal of a child's trainer, while paid events are ahead | events; a test fake until Epic-02 |
 
+**Epic-02 must register a `CommitmentChecker`** (port in `app/services/ports/commitments.py`, passed to
+`DependentService` in `app/bootstrap.py`). Until then removing a dependent or its trainer link always
+succeeds.
+
+**Registration jobs:** `send_welcome_email` and `notify_parent_share_link_blocked` carry ids only.
+
 **File deletion after erasure:** the transaction clears the file keys, so the job cannot re-read them.
 Its outbox payload carries the object keys, an exception to "ids only". Object keys must therefore be
 random and contain no personal data.
@@ -431,7 +437,7 @@ Each library is imported only by its wrapper, enforced by `import-linter`.
       itself, which would let a stored hash serve as a token signature.
 - [x] **Hash cost changes:** login rehashes a password stored with other settings. Accounts that have
       not signed in since a change differ in login timing, so tune the cost before real accounts exist.
-- [x] **Registration limit** is a setting, not a constant, because its value is still open.
+- [x] **Registration limit** is a setting, not a constant. The default is 60/hour per IP.
 - [x] **Erasure hash:** HMAC with its own secret, separate from the JWT key. Changing or losing the
       secret makes earlier hashes unmatchable, so it is not rotated with other keys.
 - [x] **Logos** accept PNG and WebP only, so no SVG sanitiser is needed.

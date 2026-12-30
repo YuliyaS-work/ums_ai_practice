@@ -8,8 +8,8 @@ forms. Server side only: no frontend, no templates.
 
 | File | Purpose | Depends On | Last Updated |
 |------|---------|------------|--------------|
-| architect-architecture.md | System design, components, data flow | - | 2026-12-29 |
-| api-designer-spec.md | Endpoints, schemas, authentication | architect-architecture | 2026-12-29 |
+| architect-architecture.md | System design, components, data flow | - | 2026-12-30 |
+| api-designer-spec.md | Endpoints, schemas, authentication | architect-architecture | 2026-12-30 |
 | docs-generator-implementation.md | Build process, deployment, tooling | - | - |
 
 Requirements live outside `specs/`, in [Task/Epics/](../Task/Epics/README.md).

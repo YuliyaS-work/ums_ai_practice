@@ -2,7 +2,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
-from app.api.deps import ANYONE, Caller, ClientDep, ContainerDep, public, require
+from app.api.deps import (
+    ANYONE,
+    Caller,
+    ClientDep,
+    ContainerDep,
+    public,
+    register_access,
+    require,
+)
 from app.api.errors import error_responses
 from app.api.v1.identity.schemas import (
     AuthResponse,
@@ -11,7 +19,9 @@ from app.api.v1.identity.schemas import (
     PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
+    RedeemResponse,
     RefreshRequest,
+    RegisterRequest,
     TokenPair,
     VerifyEmailRequest,
 )
@@ -115,6 +125,36 @@ async def login(payload: LoginRequest, container: ContainerDep, client: ClientDe
 
 
 @router.post(
+    "/register",
+    status_code=201,
+    response_model=AuthResponse | RedeemResponse,
+    responses={
+        200: {"model": RedeemResponse, "description": "A signed-in account joined"},
+        **error_responses(401, 403, 404, 409, 422, 429, 503),
+    },
+    summary="Accept an invitation: create an account, or join when signed in",
+)
+async def register(
+    share_code: str,
+    container: ContainerDep,
+    client: ClientDep,
+    principal: Annotated[Principal | None, Depends(register_access)],
+    response: Response,
+    payload: RegisterRequest | None = None,
+) -> AuthResponse | RedeemResponse:
+    data = (payload or RegisterRequest()).to_registration()
+    if principal is not None:
+        redeemed = await container.registration.redeem(share_code, principal.user_id, data, client)
+        response.status_code = 200
+        return RedeemResponse.model_validate(redeemed)
+    result = await container.registration.register(share_code, data, client)
+    me = await container.users.get_me(result.user_id)
+    return AuthResponse(
+        tokens=TokenPair.model_validate(result.tokens), user=MeResponse.model_validate(me)
+    )
+
+
+@router.post(
     "/refresh",
     response_model=TokenPair,
     summary="Rotate the refresh token",
@@ -194,14 +234,17 @@ async def change_password(
 @router.post(
     "/verify-email",
     status_code=204,
-    summary="Confirm an email address with an emailed link",
-    responses=error_responses(422, 429, 503),
-    dependencies=[Depends(public(limited=False)), Depends(limit_token_use)],
+    summary="Confirm your own email address with an emailed link",
+    responses=error_responses(401, 403, 422, 429, 503),
+    dependencies=[Depends(limit_token_use)],
 )
 async def verify_email(
-    payload: VerifyEmailRequest, container: ContainerDep, client: ClientDep
+    payload: VerifyEmailRequest,
+    container: ContainerDep,
+    client: ClientDep,
+    principal: Annotated[Principal, Depends(_email_owner)],
 ) -> None:
-    await container.recovery.verify_email(payload.token, client)
+    await container.recovery.verify_email(payload.token, principal.user_id, client)
 
 
 @router.post(

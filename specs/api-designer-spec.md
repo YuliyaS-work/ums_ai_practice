@@ -554,7 +554,9 @@ nullable column and is `422` for a required one.
 ### [TASK-001] POST /auth/register?share_code= (2026-12-29)
 
 Register through a ShareLink, or redeem one when already signed in. Public, or P / CO with a token.
-`share_code` is required and must be redacted from logs. Limit: 10/hour per IP, configurable.
+`share_code` is required and must be redacted from logs. Limit: 60/hour per IP, shared by registration
+and redemption (`UMS_REGISTER_LIMIT_PER_IP`).
+A trainer or super admin token gets `403 FORBIDDEN`.
 Camp conversion (`submission_token`, R13) is added by Epic-08.
 
 | Case | Required body | Result |
@@ -566,6 +568,7 @@ Camp conversion (`submission_token`, R13) is added by Epic-08.
 
 Fields that do not belong to the case are `422`. **(proposed)** A new player must be 18 or older,
 because minors exist only as dependents.
+A used coach link is `404`, also for the person who used it.
 
 Checks run in this order:
 
@@ -622,8 +625,12 @@ revoked. Limit: 5/min per user. Errors: `422 INVALID_CURRENT_PASSWORD`, `422 WEA
 
 ### [TASK-001] POST /auth/verify-email (2026-12-29)
 
-Public. `VerifyEmailRequest` → `204`. **(proposed)** Accepts both verification and email-change tokens;
-an email-change token also applies the new address. Errors: `422 INVALID_TOKEN`, `409 EMAIL_TAKEN`,
+Any with an email, signed in as the account the token was issued to. `VerifyEmailRequest` → `204`.
+The emailed link alone is not enough, because anyone can register with another person's address: the
+client asks the user to sign in, then sends the token. A token of another account is
+`422 INVALID_TOKEN` and stays usable by its owner. **(proposed)** Accepts both verification and
+email-change tokens; an email-change token also applies the new address. Errors: `401`,
+`403` (child, or a password change is required), `422 INVALID_TOKEN`, `409 EMAIL_TAKEN`,
 `503 SERVICE_UNAVAILABLE`. Limit: 10/min per IP, shared with `password-reset/confirm`. Email-change
 tokens and `409 EMAIL_TAKEN` arrive with `POST /me/email-change`.
 
@@ -684,6 +691,8 @@ caller; anything else, including the caller's own profile, is `404`.
 | `POST /me/approvals/{approval_id}/approve?trainer_id=` | header `Idempotency-Key` (required) | `200 ApprovalResponse` | see below |
 | `POST /me/approvals/{approval_id}/deny?trainer_id=` | `DenyRequest` | `200 ApprovalResponse` | `404`, `409 APPROVAL_NOT_PENDING` |
 
+- **`login`** in `DependentResponse` is `null` until child logins are built (slice 7).
+- **Removing a trainer** that was never linked to the dependent is `404`; an inactive link is `204`.
 - **Trainer ids** in `trainer_ids` and `AddTrainerRequest` must already be linked to the parent. Adding
   an inactive link reactivates it. A new trainer is joined by redeeming their link.
 - **Child login `PUT`** creates, renames, resets, or reactivates. It always ends the child's sessions.
@@ -796,20 +805,20 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 | # | Issue | Default used above |
 |:---:|:---|:---|
 | A1 | A refresh token must know its impersonation session, or refresh cannot stop at 60 minutes. The access token also needs a session claim, and one `jti` column cannot track several tokens | Add `refresh_tokens.impersonation_session_id` and a session id claim |
-| A2 | `player_profiles` has no way to mark a dependent as deleted | Add `deleted_at` |
+| A2 | `player_profiles` has no way to mark a dependent as deleted | Add `deleted_at` (**decided**, TASK-001 D3: built) |
 | A3 | Revoking refresh tokens leaves access tokens valid for up to 15 minutes, although the design says a child password reset ends all sessions | Accept the 15 minutes; otherwise add `users.tokens_valid_after` |
 
 ### Product and API behaviour
 
 | # | Question | Default used above |
 |:---:|:---|:---|
-| A4 | Minimum age for self-registration? The epic forbids independent minor accounts but states no check | 18 |
+| A4 | Minimum age for self-registration? The epic forbids independent minor accounts but states no check | 18 (**decided**, TASK-001 D1: built) |
 | A5 | One endpoint each for setup and reset tokens, and for verification and email-change tokens? | Shared |
 | A6 | Which fields may a child edit, and may a child upload an avatar? | `school`, `timezone`; no avatar |
 | A7 | Should support staff be able to change credentials while impersonating? | No |
 | A8 | Require the current password to change email? | Yes |
 | A9 | Username format, gender values, first weekday | As in the schemas |
-| A10 | Who sends the coach invitation? The epic lists no job for it | The trainer shares the code; no email |
+| A10 | Who sends the coach invitation? The epic lists no job for it | The trainer shares the code; no email (**decided**, TASK-001 D6: built) |
 
 ### Not covered by any endpoint
 

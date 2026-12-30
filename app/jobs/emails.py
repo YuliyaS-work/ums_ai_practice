@@ -30,3 +30,15 @@ async def send_password_reset(ctx: dict[str, Any], payload: dict[str, str]) -> N
 @resilient
 async def send_verification_email(ctx: dict[str, Any], payload: dict[str, str]) -> None:
     await _send(ctx, OneTimeTokenKind.EMAIL_VERIFICATION, payload)
+
+
+@resilient
+async def send_welcome_email(ctx: dict[str, Any], payload: dict[str, str]) -> None:
+    await ctx["container"].notifications.welcome(UUID(payload["user_id"]))
+
+
+@resilient
+async def notify_parent_share_link_blocked(ctx: dict[str, Any], payload: dict[str, str]) -> None:
+    await ctx["container"].notifications.share_link_blocked(
+        UUID(payload["player_profile_id"]), UUID(payload["share_link_id"])
+    )

@@ -1,4 +1,4 @@
-"""Password reset, trainer setup, and email verification. None of these needs a session."""
+"""Password reset, trainer setup, and email verification. Only verification needs a session."""
 
 from uuid import UUID
 
@@ -92,13 +92,15 @@ class RecoveryService:
             if user is not None and user.email is not None and not user.is_email_verified:
                 await queue_mail(session, OneTimeTokenKind.EMAIL_VERIFICATION, user.id)
 
-    async def verify_email(self, token: str, client: ClientInfo) -> None:
+    async def verify_email(self, token: str, user_id: UUID, client: ClientInfo) -> None:
+        """`user_id` is the signed-in account. The emailed link alone proves only the address,
+        not that its owner created the account."""
         kinds = (OneTimeTokenKind.EMAIL_VERIFICATION,)
         token_hash = self._tokens.hash_token(token)
         async with self._db.transaction() as session:
             repo = IdentityRepository(session)
             found = await repo.get_one_time_token(token_hash)
-            if found is None:
+            if found is None or found.user_id != user_id:
                 raise _invalid_token()
             user = await repo.lock_user(found.user_id)
             row = await repo.lock_one_time_token(token_hash)

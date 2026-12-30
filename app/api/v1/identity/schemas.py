@@ -1,3 +1,4 @@
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,9 +10,18 @@ from pydantic import (
     Field,
     SecretStr,
     field_validator,
+    model_validator,
 )
 
-from app.core.enums import Role, UserStatus
+from app.core.enums import (
+    Gender,
+    LinkSource,
+    LinkStatus,
+    Role,
+    ShareLinkKind,
+    UserStatus,
+)
+from app.services.registration_service import Registration
 
 
 class RequestModel(BaseModel):
@@ -130,3 +140,142 @@ class MeResponse(ResponseModel):
 class AuthResponse(ResponseModel):
     tokens: TokenPair
     user: MeResponse
+
+
+class PageParams(RequestModel):
+    cursor: str | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class Page[T](ResponseModel):
+    items: list[T]
+    next_cursor: str | None
+    has_more: bool
+
+
+class ShareLinkFilter(PageParams):
+    kind: ShareLinkKind | None = None
+    is_active: bool | None = None
+
+
+class ShareLinkCreate(RequestModel):
+    kind: ShareLinkKind
+    target_email: Email | None = None
+
+    @model_validator(mode="after")
+    def email_for_coach_links_only(self) -> "ShareLinkCreate":
+        if (self.kind is ShareLinkKind.COACH_UNIQUE) != (self.target_email is not None):
+            raise ValueError("target_email is required for coach links and forbidden otherwise")
+        return self
+
+
+class ShareLinkResponse(ResponseModel):
+    id: UUID
+    code: str
+    kind: ShareLinkKind
+    target_email: str | None
+    expires_at: datetime | None
+    max_uses: int | None
+    use_count: int
+    is_active: bool
+    created_at: datetime
+
+
+class ShareLinkPreview(ResponseModel):
+    business_name: str
+    kind: ShareLinkKind
+
+
+class RegisterRequest(RequestModel):
+    """Which fields are required depends on the invitation: the service checks."""
+
+    email: Email | None = None
+    password: SuppliedPassword | None = None
+    first_name: Name | None = None
+    last_name: Name | None = None
+    birth_date: date | None = None
+    gender: Gender | None = None
+    player_profile_ids: list[UUID] | None = Field(default=None, max_length=50)
+
+    def to_registration(self) -> Registration:
+        data = self.model_dump()
+        if self.password is not None:
+            data["password"] = self.password.get_secret_value()
+        return Registration(**data)
+
+
+class RedeemResponse(ResponseModel):
+    trainer_id: UUID
+    player_profile_ids: list[UUID]
+
+
+class TrainerLinkOut(ResponseModel):
+    trainer_id: UUID
+    business_name: str
+    source: LinkSource
+    status: LinkStatus
+    linked_at: datetime
+
+
+class ChildLoginOut(ResponseModel):
+    username: str
+    is_active: bool
+
+
+class DependentCreate(RequestModel):
+    display_name: Name
+    birth_date: date
+    gender: Gender
+    school: str | None = Field(default=None, max_length=200)
+    jersey_number: str | None = Field(default=None, max_length=10)
+    emergency_contact_name: str | None = Field(default=None, max_length=200)
+    emergency_contact_phone: Phone | None = None
+    trainer_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
+class DependentUpdate(RequestModel):
+    display_name: Name | None = None
+    birth_date: date | None = None
+    gender: Gender | None = None
+    school: str | None = Field(default=None, max_length=200)
+    jersey_number: str | None = Field(default=None, max_length=10)
+    emergency_contact_name: str | None = Field(default=None, max_length=200)
+    emergency_contact_phone: Phone | None = None
+    token_spend_requires_approval: bool | None = None
+
+    @field_validator("display_name", "birth_date", "gender", "token_spend_requires_approval")
+    @classmethod
+    def not_null(cls, value: object) -> object:  # runs only for supplied fields
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
+
+
+class DependentResponse(ResponseModel):
+    id: UUID
+    display_name: str
+    birth_date: date
+    gender: Gender
+    school: str | None
+    jersey_number: str | None
+    emergency_contact_name: str | None
+    emergency_contact_phone: str | None
+    token_spend_requires_approval: bool
+    login: ChildLoginOut | None
+    trainers: list[TrainerLinkOut]
+
+
+class AddTrainerRequest(RequestModel):
+    trainer_id: UUID
+
+
+class ProfileRefOut(ResponseModel):
+    id: UUID
+    display_name: str
+
+
+class TrainerContextOut(ResponseModel):
+    trainer_id: UUID
+    business_name: str
+    logo_url: str | None
+    player_profiles: list[ProfileRefOut]

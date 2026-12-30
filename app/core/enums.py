@@ -42,3 +42,13 @@ class LinkSource(StrEnum):
 class LinkStatus(StrEnum):
     ACTIVE = "active"
     INACTIVE = "inactive"
+
+
+class ShareLinkKind(StrEnum):
+    PLAYER_STATIC = "player_static"
+    COACH_UNIQUE = "coach_unique"
+
+
+class ShareLinkEventKind(StrEnum):
+    OPENED = "opened"
+    REGISTERED = "registered"

@@ -18,11 +18,15 @@ from app.services.account_mail import AccountMail
 from app.services.audit_partitions import AuditPartitions
 from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
+from app.services.dependent_service import DependentService
 from app.services.feature_flag_service import FeatureFlagService
 from app.services.idempotency import IdempotencyGuard
+from app.services.notification_mail import NotificationMail
 from app.services.outbox_relay import OutboxRelay
 from app.services.ports.email_sender import EmailSender
 from app.services.recovery_service import RecoveryService
+from app.services.registration_service import RegistrationService
+from app.services.share_link_service import ShareLinkService
 from app.services.user_service import UserService
 
 
@@ -40,6 +44,10 @@ class Container:
     users: UserService
     mail: AccountMail
     recovery: RecoveryService
+    share_links: ShareLinkService
+    registration: RegistrationService
+    notifications: NotificationMail
+    dependents: DependentService
     feature_flags: FeatureFlagService
     idempotency: IdempotencyGuard
     relay: OutboxRelay
@@ -86,6 +94,8 @@ def build_container(
         settings.jwt_secret.get_secret_value(), settings.access_token_ttl_seconds, clock
     )
     audit = AuditService(db)
+    auth = AuthService(db, passwords, tokens, audit, clock, settings.refresh_token_ttl_days)
+    sender = email_sender or _smtp_sender(settings)
     return Container(
         settings=settings,
         clock=clock,
@@ -95,12 +105,14 @@ def build_container(
         limiter=RateLimiter(settings.redis_url, timeout_seconds=settings.redis_timeout_seconds),
         passwords=passwords,
         audit=audit,
-        auth=AuthService(db, passwords, tokens, audit, clock, settings.refresh_token_ttl_days),
+        auth=auth,
         users=UserService(db, passwords, audit),
-        mail=AccountMail(
-            db, tokens, email_sender or _smtp_sender(settings), clock, settings.app_base_url
-        ),
+        mail=AccountMail(db, tokens, sender, clock, settings.app_base_url),
         recovery=RecoveryService(db, passwords, tokens, audit, clock),
+        share_links=ShareLinkService(db, tokens, clock),
+        registration=RegistrationService(db, passwords, tokens, audit, auth, clock),
+        notifications=NotificationMail(db, sender),
+        dependents=DependentService(db, clock),
         feature_flags=FeatureFlagService(db, redis),
         idempotency=IdempotencyGuard(db, clock),
         relay=OutboxRelay(db, ArqJobQueue(redis), clock),

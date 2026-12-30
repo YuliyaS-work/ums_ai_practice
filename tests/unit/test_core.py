@@ -1,5 +1,10 @@
+import secrets
+from datetime import date
+
 import pytest
 
+from app.api.middleware import loggable_path
+from app.core.age import age_on
 from app.core.errors import UnprocessableError
 from app.core.ids import new_id
 from app.core.logging import redact
@@ -107,3 +112,15 @@ def test_redact_keeps_fields_that_only_mention_a_credential() -> None:
 )
 def test_redact_masks_client_details(key: str) -> None:
     assert redact(None, "info", {key: "value"}) == {key: "[redacted]"}
+
+
+def test_share_codes_are_masked_in_logged_paths() -> None:
+    code = secrets.token_urlsafe(16)
+    assert code not in loggable_path(f"/api/v1/public/share-links/{code}")
+
+
+@pytest.mark.parametrize(
+    ("born", "age"), [(date(2008, 6, 15), 18), (date(2008, 6, 16), 17), (date(2008, 2, 29), 18)]
+)
+def test_age_counts_completed_years(born: date, age: int) -> None:
+    assert age_on(born, date(2026, 6, 15)) == age

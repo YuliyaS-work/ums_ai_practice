@@ -7,6 +7,7 @@ from app.core.enums import OneTimeTokenKind, Role, UserStatus
 from app.core.errors import ConflictError, NotFoundError
 from app.core.ids import new_id
 from app.core.security import Passwords
+from app.db.errors import violated_constraint
 from app.db.unit_of_work import Database
 from app.models.admin import AuditAction
 from app.models.identity import Profile, TrainerProfile, User
@@ -48,10 +49,6 @@ class TrainerView:
     business_name: str
     slug: str
     status: UserStatus
-
-
-def _violated_constraint(err: IntegrityError) -> str | None:
-    return getattr(getattr(err.orig, "__cause__", None), "constraint_name", None)
 
 
 class UserService:
@@ -126,7 +123,7 @@ class UserService:
                 repo.add(TrainerProfile(user_id=user_id, business_name=business_name, slug=slug))
                 await repo.flush()
             except IntegrityError as err:
-                constraint = _violated_constraint(err)
+                constraint = violated_constraint(err)
                 if constraint == "uq_users_email":
                     raise ConflictError("EMAIL_TAKEN", "Email is already registered") from err
                 if constraint == "uq_trainer_profiles_slug":

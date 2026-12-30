@@ -99,6 +99,15 @@ class AuthService:
             tokens = self._issue(repo, principal, new_id(), client)
         return LoginResult(user.id, tokens)
 
+    async def start_session(self, user_id: UUID, client: ClientInfo) -> IssuedTokens:
+        """For an account created in the caller's transaction."""
+        async with self._db.transaction() as session:
+            repo = IdentityRepository(session)
+            principal = await repo.get_principal(user_id)
+            if principal is None:
+                raise NotAuthenticatedError()
+            return self._issue(repo, principal, new_id(), client)
+
     async def identifier_key(self, identifier: str) -> str:
         """One key for every spelling that finds the same account, for rate limits."""
         async with self._db.transaction() as session:

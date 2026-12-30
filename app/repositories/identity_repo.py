@@ -132,13 +132,23 @@ class IdentityRepository:
                 TrainerPlayerLink.trainer_id == trainer_id,
                 TrainerPlayerLink.status == LinkStatus.ACTIVE,
                 User.status == UserStatus.ACTIVE,
+                PlayerProfile.deleted_at.is_(None),
                 mine,
             )
             .order_by(PlayerProfile.id)
         )
         return list(rows)
 
-    def add(self, entity: User | Profile | TrainerProfile | RefreshToken | OneTimeToken) -> None:
+    def add(
+        self,
+        entity: User
+        | Profile
+        | TrainerProfile
+        | CoachProfile
+        | PlayerProfile
+        | RefreshToken
+        | OneTimeToken,
+    ) -> None:
         self._s.add(entity)
 
     async def flush(self) -> None:
