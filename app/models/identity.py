@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from uuid import UUID
 
 from sqlalchemy import (
@@ -7,6 +7,8 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
+    Time,
     UniqueConstraint,
     func,
     text,
@@ -15,6 +17,9 @@ from sqlalchemy.dialects.postgresql import CITEXT, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.enums import (
+    ApprovalStatus,
+    ApprovalSubject,
+    AvailabilitySubject,
     Gender,
     LinkSource,
     LinkStatus,
@@ -239,3 +244,66 @@ class ShareLinkEvent(Base):
     )
     user_agent_hash: Mapped[str | None]
     ip_hash: Mapped[str | None]
+
+
+class AvailabilityWindow(Base):
+    """Migration 0006 adds the exclusion constraint that refuses overlaps."""
+
+    __tablename__ = "availability_windows"
+    __table_args__ = (
+        CheckConstraint("start_time < end_time", name="ordered"),
+        CheckConstraint("weekday BETWEEN 0 AND 6", name="weekday"),
+        Index("ix_availability_subject", "subject_type", "subject_id", "weekday"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=new_id)
+    subject_type: Mapped[AvailabilitySubject] = mapped_column(
+        pg_enum(AvailabilitySubject, "availability_subject")
+    )
+    subject_id: Mapped[UUID]
+    weekday: Mapped[int] = mapped_column(SmallInteger)  # 0 = Monday
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    is_available: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+
+
+class PurchaseApproval(Base):
+    __tablename__ = "purchase_approvals"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(amount_cents, token_amount) = 1 "
+            "AND coalesce(amount_cents, token_amount) > 0",
+            name="one_amount",
+        ),
+        Index("ix_purchase_approvals_pending", "status", "expires_at"),
+        Index(
+            "uq_purchase_approvals_open",
+            "player_profile_id",
+            "subject_type",
+            "subject_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=new_id)
+    player_profile_id: Mapped[UUID] = mapped_column(
+        ForeignKey("player_profiles.id", ondelete="RESTRICT")
+    )
+    parent_user_id: Mapped[UUID] = mapped_column(user_fk(), index=True)
+    trainer_id: Mapped[UUID] = mapped_column(trainer_fk())
+    subject_type: Mapped[ApprovalSubject] = mapped_column(
+        pg_enum(ApprovalSubject, "approval_subject")
+    )
+    subject_id: Mapped[UUID]
+    amount_cents: Mapped[int | None]
+    token_amount: Mapped[int | None]
+    status: Mapped[ApprovalStatus] = mapped_column(
+        pg_enum(ApprovalStatus, "approval_status"),
+        default=ApprovalStatus.PENDING,
+        server_default="pending",
+    )
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # from Clock
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    parent_note: Mapped[str | None]

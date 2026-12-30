@@ -52,3 +52,21 @@ class ShareLinkKind(StrEnum):
 class ShareLinkEventKind(StrEnum):
     OPENED = "opened"
     REGISTERED = "registered"
+
+
+class AvailabilitySubject(StrEnum):
+    PLAYER = "player"  # subject_id is player_profiles.id
+    COACH = "coach"  # subject_id is coach_profiles.id
+
+
+class ApprovalSubject(StrEnum):
+    EVENT_RSVP = "event_rsvp"
+    CONTENT = "content"
+    TOKEN_PURCHASE = "token_purchase"  # noqa: S105
+
+
+class ApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    DENIED = "denied"
+    EXPIRED = "expired"
