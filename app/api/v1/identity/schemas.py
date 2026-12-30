@@ -13,7 +13,14 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.enums import Gender, Role, ShareLinkKind, UserStatus
+from app.core.enums import (
+    Gender,
+    LinkSource,
+    LinkStatus,
+    Role,
+    ShareLinkKind,
+    UserStatus,
+)
 from app.services.registration_service import Registration
 
 
@@ -200,3 +207,59 @@ class RegisterRequest(RequestModel):
 class RedeemResponse(ResponseModel):
     trainer_id: UUID
     player_profile_ids: list[UUID]
+
+
+class TrainerLinkOut(ResponseModel):
+    trainer_id: UUID
+    business_name: str
+    source: LinkSource
+    status: LinkStatus
+    linked_at: datetime
+
+
+class ChildLoginOut(ResponseModel):
+    username: str
+    is_active: bool
+
+
+class DependentCreate(RequestModel):
+    display_name: Name
+    birth_date: date
+    gender: Gender
+    school: str | None = Field(default=None, max_length=200)
+    jersey_number: str | None = Field(default=None, max_length=10)
+    emergency_contact_name: str | None = Field(default=None, max_length=200)
+    emergency_contact_phone: Phone | None = None
+    trainer_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
+class DependentUpdate(RequestModel):
+    display_name: Name | None = None
+    birth_date: date | None = None
+    gender: Gender | None = None
+    school: str | None = Field(default=None, max_length=200)
+    jersey_number: str | None = Field(default=None, max_length=10)
+    emergency_contact_name: str | None = Field(default=None, max_length=200)
+    emergency_contact_phone: Phone | None = None
+    token_spend_requires_approval: bool | None = None
+
+    @field_validator("display_name", "birth_date", "gender", "token_spend_requires_approval")
+    @classmethod
+    def not_null(cls, value: object) -> object:  # runs only for supplied fields
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
+
+
+class DependentResponse(ResponseModel):
+    id: UUID
+    display_name: str
+    birth_date: date
+    gender: Gender
+    school: str | None
+    jersey_number: str | None
+    emergency_contact_name: str | None
+    emergency_contact_phone: str | None
+    token_spend_requires_approval: bool
+    login: ChildLoginOut | None
+    trainers: list[TrainerLinkOut]

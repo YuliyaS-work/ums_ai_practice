@@ -187,3 +187,19 @@ def player_scope(*callers: Caller) -> Callable[..., Awaitable[PlayerScope]]:
 SuperAdminScopeDep = Annotated[SuperAdminScope, Depends(super_admin_scope)]
 TrainerScopeDep = Annotated[TrainerScope, Depends(trainer_scope)]
 CoachScopeDep = Annotated[CoachScope, Depends(coach_scope)]
+
+
+@dataclass(frozen=True)
+class ParentScope:
+    """An adult player acting on their own family."""
+
+    user_id: UUID
+
+
+async def parent_scope(
+    principal: Annotated[Principal, Depends(require(Caller.PLAYER))],
+) -> ParentScope:
+    return ParentScope(principal.user_id)
+
+
+ParentScopeDep = Annotated[ParentScope, Depends(parent_scope)]
