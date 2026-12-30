@@ -1,5 +1,5 @@
-from datetime import date, datetime
-from typing import Annotated, Literal
+from datetime import date, datetime, time
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -312,3 +312,29 @@ class ApprovalResponse(ResponseModel):
 
 class DenyRequest(RequestModel):
     parent_note: str | None = Field(default=None, max_length=500)
+
+
+class AvailabilityWindowModel(RequestModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    weekday: int = Field(ge=0, le=6, description="0 = Monday")
+    start_time: time
+    end_time: time
+    is_available: bool = True
+
+    @model_validator(mode="after")
+    def ordered_local_times(self) -> Self:
+        if self.start_time.tzinfo or self.end_time.tzinfo:
+            raise ValueError("Times are local: no offset")
+        if self.start_time >= self.end_time:
+            raise ValueError("start_time must be before end_time")
+        return self
+
+
+class AvailabilityRequest(RequestModel):
+    windows: list[AvailabilityWindowModel] = Field(max_length=100)  # the full week; [] clears
+
+
+class AvailabilityResponse(ResponseModel):
+    timezone: str
+    windows: list[AvailabilityWindowModel]

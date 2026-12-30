@@ -233,3 +233,24 @@ async def parent_trainer_scope(
 
 
 ParentTrainerScopeDep = Annotated[ParentTrainerScope, Depends(parent_trainer_scope)]
+
+
+@dataclass(frozen=True)
+class OwnAvailability:
+    """Exactly one of the two is set."""
+
+    coach: CoachScope | None
+    player_profile_id: UUID | None
+
+
+async def own_availability(
+    principal: Annotated[Principal, Depends(require(Caller.PLAYER, Caller.CHILD, Caller.COACH))],
+) -> OwnAvailability:
+    if principal.role is Role.COACH:
+        return OwnAvailability(coach_scope_of(principal), None)
+    if principal.player_profile_id is None:
+        raise NotFoundError()
+    return OwnAvailability(None, principal.player_profile_id)
+
+
+OwnAvailabilityDep = Annotated[OwnAvailability, Depends(own_availability)]
