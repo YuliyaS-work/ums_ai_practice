@@ -195,3 +195,8 @@ class RegisterRequest(RequestModel):
         if self.password is not None:
             data["password"] = self.password.get_secret_value()
         return Registration(**data)
+
+
+class RedeemResponse(ResponseModel):
+    trainer_id: UUID
+    player_profile_ids: list[UUID]

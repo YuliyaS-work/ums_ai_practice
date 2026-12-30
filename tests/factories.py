@@ -37,6 +37,7 @@ async def create_user(
     username: str | None = None,
     status: UserStatus = UserStatus.ACTIVE,
     must_change_password: bool = False,
+    verified: bool = False,
 ) -> Account:
     user_id = new_id()
     if email is None and username is None:
@@ -51,6 +52,7 @@ async def create_user(
                 role=role,
                 status=status,
                 must_change_password=must_change_password,
+                is_email_verified=verified,
             )
         )
         await session.flush()

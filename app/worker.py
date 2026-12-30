@@ -54,6 +54,7 @@ class DefaultWorker:
         emails.send_password_reset,
         emails.send_verification_email,
         emails.send_welcome_email,
+        emails.notify_parent_share_link_blocked,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         # Daily and at start-up rather than monthly: idempotent, and a missed run cannot hurt.

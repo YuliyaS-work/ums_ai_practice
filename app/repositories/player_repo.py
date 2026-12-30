@@ -1,12 +1,12 @@
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.enums import LinkSource, LinkStatus
 from app.core.ids import new_id
-from app.models.identity import TrainerPlayerLink
+from app.models.identity import CoachProfile, PlayerProfile, TrainerPlayerLink
 
 
 class PlayerRepository:
@@ -39,3 +39,23 @@ class PlayerRepository:
             .returning(TrainerPlayerLink.id)
         )
         return await self._s.scalar(statement) is not None
+
+    async def owned(self, owner_id: UUID) -> list[PlayerProfile]:
+        return list(
+            await self._s.scalars(
+                select(PlayerProfile)
+                .where(PlayerProfile.owner_user_id == owner_id, PlayerProfile.deleted_at.is_(None))
+                .order_by(PlayerProfile.id)
+            )
+        )
+
+    async def parent_of_login(self, user_id: UUID) -> PlayerProfile | None:
+        """The profile a child signs in as; its `owner_user_id` is the parent."""
+        return await self._s.scalar(
+            select(PlayerProfile).where(PlayerProfile.login_user_id == user_id)
+        )
+
+    async def active_coach_profile(self, user_id: UUID) -> CoachProfile | None:
+        return await self._s.scalar(
+            select(CoachProfile).where(CoachProfile.user_id == user_id, CoachProfile.is_active)
+        )

@@ -19,13 +19,13 @@ from app.api.v1.identity.schemas import (
     PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
+    RedeemResponse,
     RefreshRequest,
     RegisterRequest,
     TokenPair,
     VerifyEmailRequest,
 )
 from app.bootstrap import Container
-from app.core.errors import PermissionDeniedError
 from app.repositories.identity_repo import Principal
 from app.services.auth_service import ClientInfo
 
@@ -127,20 +127,26 @@ async def login(payload: LoginRequest, container: ContainerDep, client: ClientDe
 @router.post(
     "/register",
     status_code=201,
-    response_model=AuthResponse,
-    summary="Create an account through an invitation",
-    responses=error_responses(401, 403, 404, 409, 422, 429, 503),
+    response_model=AuthResponse | RedeemResponse,
+    responses={
+        200: {"model": RedeemResponse, "description": "A signed-in account joined"},
+        **error_responses(401, 403, 404, 409, 422, 429, 503),
+    },
+    summary="Accept an invitation: create an account, or join when signed in",
 )
 async def register(
     share_code: str,
     container: ContainerDep,
     client: ClientDep,
     principal: Annotated[Principal | None, Depends(register_access)],
+    response: Response,
     payload: RegisterRequest | None = None,
-) -> AuthResponse:
-    if principal is not None:
-        raise PermissionDeniedError()
+) -> AuthResponse | RedeemResponse:
     data = (payload or RegisterRequest()).to_registration()
+    if principal is not None:
+        redeemed = await container.registration.redeem(share_code, principal.user_id, data, client)
+        response.status_code = 200
+        return RedeemResponse.model_validate(redeemed)
     result = await container.registration.register(share_code, data, client)
     me = await container.users.get_me(result.user_id)
     return AuthResponse(
