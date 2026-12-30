@@ -174,7 +174,7 @@ Each slice includes its migration, repository, service, routes, schemas, and tes
 - [ ] **6. Dependents and trainer links** (FR-103, FR-104, FR-202)
 - [ ] **7. Child login and approvals** (FR-105, FR-106). *Waits for G-02*
 - [ ] **8. Availability** (FR-109, FR-110)
-- [ ] **9. Profiles and uploads** (FR-111, FR-204). Branding (FR-114) is out of scope (user decision, 2026-12-30)
+- [x] **9. Profiles and uploads** (FR-111, FR-204). Branding (FR-114) is out of scope (user decision, 2026-12-30)
 - [ ] **10. Admin directory and lifecycle** (FR-201, FR-112)
 - [ ] **11. Impersonation** (FR-107)
 - [ ] **12. GDPR erasure:** last, because it must cover every table above (FR-113). *Waits for G-11*

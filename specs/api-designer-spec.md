@@ -656,8 +656,22 @@ Errors: `403 NOT_IMPERSONATING`.
 | `GET /me/coach-profile` | CO | - | `200 CoachProfileOut` | `404` if no active trainer |
 | `PATCH /me/coach-profile` | CO | `CoachProfileUpdate` | `200 CoachProfileOut` | `404` if no active trainer |
 
+- **`PATCH /me`** changes only the fields sent. `null` clears `phone` and `school`; it is `422` for
+  `first_name`, `last_name`, and `timezone`. A child may send `school` and `timezone` only: any other
+  field, even unchanged, is `403 FIELD_NOT_ALLOWED` naming it in `details.fields`. A new name is also
+  copied to the caller's own player profile. A timezone change moves no availability times, and a
+  child's timezone does not affect its availability, which uses the parent's. Self-edits are not
+  audited.
+- **Who may:** an unverified coach may edit `/me` and the avatar; `/me/coach-profile` needs a verified
+  email.
+- **Avatar upload:** JPEG, PNG, or WebP up to 5 MB, 20 tickets per hour per user (`429`). The upload
+  key starts with `uploads/`; confirm stores a copy under `avatars/` and checks that copy.
 - **Upload confirm:** the key must be one issued to this caller (otherwise `404`). Type and size are
-  read from the stored object, not from the earlier request.
+  read from the stored object, not from the earlier request, and the file's first bytes must match the
+  type. A key is used up on success, so a repeat is `404`: read `GET /me`. `502 STORAGE_UNAVAILABLE`
+  when the storage fails.
+- **Who sees an avatar:** its owner in `GET /me`; for a dependent, also the parent in `/me/players`.
+  Trainers see none. `avatar_url` is a short-lived signed URL.
 - `GET /me/contexts` lists active links to active trainers. A child sees only its own profile.
 - **Availability** `PUT` replaces the whole week; `[]` clears it. Times are local wall-clock in the
   returned `timezone`: the owner's (the parent's for a dependent), or the coach's own. A child edits its
@@ -821,7 +835,7 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 |:---:|:---|:---|
 | A4 | Minimum age for self-registration? The epic forbids independent minor accounts but states no check | 18 (**decided**, TASK-001 D1: built) |
 | A5 | One endpoint each for setup and reset tokens, and for verification and email-change tokens? | Shared |
-| A6 | Which fields may a child edit, and may a child upload an avatar? | `school`, `timezone`. A child has an avatar, but only the parent sets it (**decided** by the user, 2026-12-30; fits Epic-01 §6, where a child updates only "limited fields", unnamed there; the epic's endpoint table says `any` for `/me/avatar`). Built in slice 9; until then a child edits only own availability and password |
+| A6 | Which fields may a child edit, and may a child upload an avatar? | `school`, `timezone`. A child has an avatar, but only the parent sets it (**decided** by the user, 2026-12-30; fits Epic-01 §6, where a child updates only "limited fields", unnamed there; the epic's endpoint table says `any` for `/me/avatar`). Built (TASK-001 slice 9) |
 | A7 | Should support staff be able to change credentials while impersonating? | No |
 | A8 | Require the current password to change email? | Yes |
 | A9 | Username format, gender values, first weekday | As in the schemas |
@@ -829,10 +843,10 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 
 ### Not covered by any endpoint
 
-- An adult cannot edit their own player profile (birth date, gender, jersey number, emergency contact).
+- An adult cannot edit their own player profile (birth date, gender, jersey number, emergency
+  contact), except the name, which follows `PATCH /me`.
 - A trainer cannot edit business name, address, website, or description; only a super admin can.
 - A dependent without a login cannot be erased alone on a GDPR request, only with the parent.
 - An avatar cannot be removed, only replaced.
 - `is_public` on coach profiles has no public endpoint that reads it yet.
-- A trainer cannot learn a coach's id for `GET /trainer/coaches/{id}/availability` until
-  `GET /trainer/coaches` is built.
+- `POST /trainer/coaches/{id}/deactivate` is not built yet.

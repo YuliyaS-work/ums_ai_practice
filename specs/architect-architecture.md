@@ -416,8 +416,7 @@ random and contain no personal data.
 - Epic-02 calls `check_conflict` in `availability_service.py`. An event conflicts unless it lies fully
   inside available windows of its day and touches no unavailable one. No windows, or an event crossing
   midnight, is a conflict.
-- Named timezones need the `tzdata` package on Windows. It is not installed; the slice that lets users
-  set a timezone must add it.
+- Named timezones need the `tzdata` package on Windows. It is a dependency (TASK-001 slice 9).
 
 #### 4. Libraries
 
@@ -457,6 +456,9 @@ Each library is imported only by its wrapper, enforced by `import-linter`.
 - [x] **Erasure hash:** HMAC with its own secret, separate from the JWT key. Changing or losing the
       secret makes earlier hashes unmatchable, so it is not rotated with other keys.
 - [x] **Logos** accept PNG and WebP only, so no SVG sanitiser is needed.
+- [x] **Uploads:** the client writes to a signed URL under `uploads/`. Confirm copies the object to a
+      new `avatars/` key and checks the copy, so the signed URL cannot change what was checked, and the
+      file's first bytes must match its content type. The local S3 server is versitygw.
 - [x] **Personal data consent:** legal asked for consent to storing personal data, given once at
       self-registration (players, parents, coaches) and not withdrawable. Only its time is stored, in
       `users.personal_data_consent_at`; there are no text versions. Trainers are not asked. Accounts
