@@ -10,6 +10,9 @@ REST contracts for the training-platform backend. Sources, in order of precedenc
 Business rules are not repeated here. Items marked **(proposed)** were not settled by those sources;
 they are listed again under [Needs confirmation](#task-001-needs-confirmation-2026-12-29).
 
+**Out of scope (user decision, 2026-12-30):** trainer portal branding (FR-114, US-01.14). There are
+no branding or logo endpoints, and `logo_url` in `TrainerContext` is always `null`.
+
 ---
 
 ## [TASK-001] Identity API: common rules (2026-12-29)
@@ -117,7 +120,6 @@ Username = Annotated[str, Field(min_length=3, max_length=32, pattern=r"^[A-Za-z0
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 Phone = Annotated[str, Field(pattern=r"^\+[1-9]\d{6,14}$")]
 Timezone = Annotated[str, AfterValidator(validate_iana_timezone)]  # core helper
-HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Slug = Annotated[str, Field(min_length=3, max_length=63, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]
 OneTimeTokenValue = Annotated[str, Field(min_length=20, max_length=200)]
 
@@ -244,11 +246,6 @@ class AvatarUploadRequest(RequestModel):
     size_bytes: int = Field(gt=0, le=5 * 1024 * 1024)
 
 
-class LogoUploadRequest(RequestModel):
-    content_type: Literal["image/png", "image/webp"]  # R18: no SVG
-    size_bytes: int = Field(gt=0, le=2 * 1024 * 1024)
-
-
 class UploadTicket(ResponseModel):
     upload_url: str
     method: Literal["PUT"] = "PUT"
@@ -339,6 +336,7 @@ class DependentResponse(ResponseModel):
     emergency_contact_name: str | None
     emergency_contact_phone: str | None
     token_spend_requires_approval: bool
+    avatar_url: str | None  # short-lived presigned URL
     login: ChildLoginOut | None
     trainers: list[TrainerLinkOut]
 
@@ -415,7 +413,7 @@ class RedeemResponse(ResponseModel):
     player_profile_ids: list[UUID]  # empty for a coach
 
 
-# ---- coaches and branding ----
+# ---- coaches ----
 
 class CoachProfileOut(ResponseModel):
     id: UUID  # coach_profiles.id, the trainer-coach association
@@ -443,18 +441,6 @@ class CoachSummary(CoachProfileOut):
     last_name: str
     email: EmailStr
     phone: str | None
-
-
-class BrandingUpdate(RequestModel):
-    brand_primary_color: HexColor | None = None    # null clears
-    brand_secondary_color: HexColor | None = None
-
-
-class BrandingResponse(ResponseModel):
-    business_name: str
-    logo_url: str | None
-    brand_primary_color: str | None
-    brand_secondary_color: str | None
 
 
 # ---- admin ----
@@ -661,8 +647,8 @@ Errors: `403 NOT_IMPERSONATING`.
 |:---|:---|:---|:---|:---|
 | `GET /me` | any | - | `200 MeResponse` | - |
 | `PATCH /me` | any | `UpdateMeRequest` | `200 MeResponse` | `403 FIELD_NOT_ALLOWED` |
-| `PUT /me/avatar` | any except C **(proposed)** | `AvatarUploadRequest` | `200 UploadTicket` | - |
-| `POST /me/avatar/confirm` | any except C **(proposed)** | `UploadConfirmRequest` | `200 MeResponse` | `404 NOT_FOUND`, `422 INVALID_UPLOAD` |
+| `PUT /me/avatar` | any except C | `AvatarUploadRequest` | `200 UploadTicket` | - |
+| `POST /me/avatar/confirm` | any except C | `UploadConfirmRequest` | `200 MeResponse` | `404 NOT_FOUND`, `422 INVALID_UPLOAD` |
 | `POST /me/email-change` | any with email | `EmailChangeRequest` | `202` | `422 INVALID_CURRENT_PASSWORD`, `409 EMAIL_TAKEN` |
 | `GET /me/availability` | P, C, CO | - | `200 AvailabilityResponse` | - |
 | `PUT /me/availability` | P, C, CO | `AvailabilityRequest` | `200 AvailabilityResponse` | `422 OVERLAPPING_WINDOWS` |
@@ -691,6 +677,8 @@ caller; anything else, including the caller's own profile, is `404`.
 | `GET /me/players/{id}` | - | `200 DependentResponse` | - |
 | `PATCH /me/players/{id}` | `DependentUpdate` | `200 DependentResponse` | `422 INVALID_AGE` |
 | `DELETE /me/players/{id}` | - | `204` **(proposed)** | `409 ACTIVE_COMMITMENTS` |
+| `PUT /me/players/{id}/avatar` | `AvatarUploadRequest` | `200 UploadTicket` | - |
+| `POST /me/players/{id}/avatar/confirm` | `UploadConfirmRequest` | `200 DependentResponse` | `404 NOT_FOUND`, `422 INVALID_UPLOAD` |
 | `POST /me/players/{id}/trainers` | `AddTrainerRequest` | `201` or `200 TrainerLinkOut` | `404` trainer id |
 | `DELETE /me/players/{id}/trainers/{trainer_id}` | - | `204` | `404`, `409 ACTIVE_COMMITMENTS` (`details.rsvp_ids`) |
 | `PUT /me/players/{id}/login` | `ChildLoginRequest` | `200 ChildLoginOut` | `409 USERNAME_TAKEN`, `409 LOGIN_DELETED`, `422 WEAK_PASSWORD`, `429` |
@@ -701,6 +689,8 @@ caller; anything else, including the caller's own profile, is `404`.
 | `POST /me/approvals/{approval_id}/approve?trainer_id=` | header `Idempotency-Key` (required) | `200 ApprovalResponse` | see below |
 | `POST /me/approvals/{approval_id}/deny?trainer_id=` | `DenyRequest` | `200 ApprovalResponse` | `404`, `409 APPROVAL_NOT_PENDING` |
 
+- **Avatar of a dependent:** the parent uploads it after `POST /me/players`, with or without a child
+  login. Only the parent can change it; a child with a login sees it in `GET /me`.
 - **`login`** in `DependentResponse` is `null` until the parent first creates one.
 - **Removing a trainer** that was never linked to the dependent is `404`; an inactive link is `204`.
 - **Trainer ids** in `trainer_ids` and `AddTrainerRequest` must already be linked to the parent. Adding
@@ -742,10 +732,6 @@ caller; anything else, including the caller's own profile, is `404`.
 | `GET /trainer/coaches` | `PageParams`, `is_active=true` | `200 Page[CoachSummary]` | - |
 | `GET /trainer/coaches/{id}/availability` | - | `200 AvailabilityResponse` | `404` if not an active coach here |
 | `POST /trainer/coaches/{id}/deactivate` | - | `200 CoachSummary`, repeatable | `404` |
-| `GET /trainer/branding` | - | `200 BrandingResponse` | - |
-| `PATCH /trainer/branding` | `BrandingUpdate` | `200 BrandingResponse` | - |
-| `PUT /trainer/branding/logo` | `LogoUploadRequest` | `200 UploadTicket` | - |
-| `POST /trainer/branding/logo/confirm` | `UploadConfirmRequest` | `200 BrandingResponse` | `404 NOT_FOUND`, `422 INVALID_UPLOAD` |
 
 - `{id}` under `/players` is a player profile id; under `/coaches` it is `coach_profiles.id`.
 - A coach link expires after 7 days and allows one use.
@@ -761,10 +747,8 @@ caller; anything else, including the caller's own profile, is `404`.
 | Method and path | Success | Specific errors |
 |:---|:---|:---|
 | `GET /public/share-links/{code}` | `200 ShareLinkPreview` | `404 SHARE_LINK_INVALID` |
-| `GET /public/trainers/{slug}/branding` | `200 BrandingResponse` | `404 NOT_FOUND` (also for a deactivated trainer) |
 
 - The preview never returns `target_email`. It records an `opened` event.
-- Branding sends `Cache-Control: public, max-age=300`, so `logo_url` must stay valid longer than that.
 
 ---
 
@@ -837,7 +821,7 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 |:---:|:---|:---|
 | A4 | Minimum age for self-registration? The epic forbids independent minor accounts but states no check | 18 (**decided**, TASK-001 D1: built) |
 | A5 | One endpoint each for setup and reset tokens, and for verification and email-change tokens? | Shared |
-| A6 | Which fields may a child edit, and may a child upload an avatar? | `school`, `timezone`; no avatar (**decided**, TASK-001 P2: `PATCH /me` is slice 9; until then a child edits only own availability and password) |
+| A6 | Which fields may a child edit, and may a child upload an avatar? | `school`, `timezone`. A child has an avatar, but only the parent sets it (**decided** by the user, 2026-12-30; fits Epic-01 §6, where a child updates only "limited fields", unnamed there; the epic's endpoint table says `any` for `/me/avatar`). Built in slice 9; until then a child edits only own availability and password |
 | A7 | Should support staff be able to change credentials while impersonating? | No |
 | A8 | Require the current password to change email? | Yes |
 | A9 | Username format, gender values, first weekday | As in the schemas |
@@ -848,7 +832,7 @@ async def login(payload: LoginRequest, service: AuthServiceDep) -> AuthResponse:
 - An adult cannot edit their own player profile (birth date, gender, jersey number, emergency contact).
 - A trainer cannot edit business name, address, website, or description; only a super admin can.
 - A dependent without a login cannot be erased alone on a GDPR request, only with the parent.
-- A logo or avatar cannot be removed, only replaced.
+- An avatar cannot be removed, only replaced.
 - `is_public` on coach profiles has no public endpoint that reads it yet.
 - A trainer cannot learn a coach's id for `GET /trainer/coaches/{id}/availability` until
   `GET /trainer/coaches` is built.
