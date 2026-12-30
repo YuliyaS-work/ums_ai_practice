@@ -10,6 +10,7 @@ from app.core.safe_traceback import ScrubQuotedValues, format_exception
 REDACTED_KEYS = frozenset(
     {
         "authorization",
+        "avatar_url",
         "birth_date",
         "client_ip",
         "code",
@@ -30,6 +31,7 @@ REDACTED_KEYS = frozenset(
         "share_code",
         "token",
         "token_hash",
+        "upload_url",
         "user_agent",
         "user_agent_hash",
         "username",

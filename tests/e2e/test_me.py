@@ -138,3 +138,21 @@ async def test_patch_me_waits_for_a_pending_password_change(
     account = await create_user(container, Role.PLAYER, must_change_password=True)
     response = await client.patch(ME, json={}, headers=await sign_in(client, account))
     assert response.json()["error"]["code"] == "PASSWORD_CHANGE_REQUIRED"
+
+
+async def test_a_childs_school_is_shared_with_the_parent(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    kin = await family(container)
+    parent, child = await sign_in(client, kin.parent), await sign_in(client, kin.child)
+    player = f"/api/v1/me/players/{kin.child_profile_id}"
+
+    edited = await client.patch(ME, json={"school": "North"}, headers=child)
+    assert edited.json()["profile"]["school"] == "North"
+    assert (await client.get(player, headers=parent)).json()["school"] == "North"
+
+    await client.patch(player, json={"school": "South"}, headers=parent)
+    assert (await client.get(ME, headers=child)).json()["profile"]["school"] == "South"
+
+    await client.patch(ME, json={"school": None}, headers=child)
+    assert (await client.get(player, headers=parent)).json()["school"] is None

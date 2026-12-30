@@ -658,7 +658,9 @@ Errors: `403 NOT_IMPERSONATING`.
 
 - **`PATCH /me`** changes only the fields sent. `null` clears `phone` and `school`; it is `422` for
   `first_name`, `last_name`, and `timezone`. A child may send `school` and `timezone` only: any other
-  field, even unchanged, is `403 FIELD_NOT_ALLOWED` naming it in `details.fields`. A new name is also
+  field, even unchanged, is `403 FIELD_NOT_ALLOWED` naming it in `details.fields`. A child's `school`
+  is one value, `player_profiles.school`: the child (`/me`) and the parent (`/me/players/{id}`) both
+  read and edit it, and the last write wins. A new name is also
   copied to the caller's own player profile. A timezone change moves no availability times, and a
   child's timezone does not affect its availability, which uses the parent's. Self-edits are not
   audited.
@@ -670,8 +672,13 @@ Errors: `403 NOT_IMPERSONATING`.
   read from the stored object, not from the earlier request, and the file's first bytes must match the
   type. A key is used up on success, so a repeat is `404`: read `GET /me`. `502 STORAGE_UNAVAILABLE`
   when the storage fails.
+- **Signing failures:** the two avatar `PUT` routes (own and dependent) answer
+  `502 STORAGE_UNAVAILABLE` when a URL cannot be signed. Responses that only show an avatar, sign-in
+  included, succeed with `avatar_url: null`.
 - **Who sees an avatar:** its owner in `GET /me`; for a dependent, also the parent in `/me/players`.
   Trainers see none. `avatar_url` is a short-lived signed URL.
+- **Photo metadata** (such as GPS position) is kept as uploaded. It must be removed before anyone
+  except the owner and the parent can see avatars.
 - `GET /me/contexts` lists active links to active trainers. A child sees only its own profile.
 - **Availability** `PUT` replaces the whole week; `[]` clears it. Times are local wall-clock in the
   returned `timezone`: the owner's (the parent's for a dependent), or the coach's own. A child edits its

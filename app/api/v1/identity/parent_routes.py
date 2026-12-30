@@ -177,14 +177,14 @@ async def disable_child_login(
     "/{profile_id}/avatar",
     response_model=UploadTicket,
     summary="Start an avatar upload for a dependent",
-    responses=error_responses(401, 403, 404, 422, 429),
+    responses=error_responses(401, 403, 404, 422, 429, 502),
 )
 async def start_dependent_avatar_upload(
     profile_id: UUID, payload: AvatarUploadRequest, container: ContainerDep, scope: ParentScopeDep
 ) -> UploadTicket:
     await container.limiter.check(container.settings.upload_limit, "upload", str(scope.user_id))
     await container.dependents.get(scope.user_id, profile_id)  # 404 unless it is theirs
-    ticket = container.avatars.ticket(scope.user_id, **payload.model_dump())
+    ticket = await container.avatars.ticket(scope.user_id, **payload.model_dump())
     return UploadTicket.model_validate(ticket)
 
 

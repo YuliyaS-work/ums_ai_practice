@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 from uuid import UUID
@@ -58,7 +58,7 @@ class TrainerContext:
     trainer_id: UUID
     business_name: str
     player_profiles: list[ProfileRef]
-    logo_url: str | None = None  # object storage arrives with the uploads slice
+    logo_url: str | None = None  # trainer branding is not built
 
 
 def link_view(link: TrainerPlayerLink, business_name: str) -> TrainerLinkView:
@@ -66,8 +66,9 @@ def link_view(link: TrainerPlayerLink, business_name: str) -> TrainerLinkView:
 
 
 async def views(
-    repo: PlayerRepository, profiles: list[PlayerProfile], avatar_urls: AvatarUrls
-) -> list[DependentView]:
+    repo: PlayerRepository, profiles: list[PlayerProfile]
+) -> list[tuple[DependentView, str | None]]:
+    """Each view with its avatar key, to be signed by `signed` after the transaction."""
     links: dict[UUID, list[TrainerLinkView]] = defaultdict(list)
     for link, name in await repo.links_of([p.id for p in profiles]):
         links[link.player_profile_id].append(link_view(link, name))
@@ -76,22 +77,30 @@ async def views(
         for profile_id, user in (await repo.logins_of([p.id for p in profiles])).items()
     }
     return [
-        DependentView(
-            p.id,
-            p.display_name,
-            p.birth_date,
-            p.gender,
-            p.school,
-            p.jersey_number,
-            p.emergency_contact_name,
-            p.emergency_contact_phone,
-            p.token_spend_requires_approval,
-            links[p.id],
-            logins.get(p.id),
-            avatar_urls.of(p.avatar_key),
+        (
+            DependentView(
+                p.id,
+                p.display_name,
+                p.birth_date,
+                p.gender,
+                p.school,
+                p.jersey_number,
+                p.emergency_contact_name,
+                p.emergency_contact_phone,
+                p.token_spend_requires_approval,
+                links[p.id],
+                logins.get(p.id),
+            ),
+            p.avatar_key,
         )
         for p in profiles
     ]
+
+
+async def signed(
+    rows: list[tuple[DependentView, str | None]], avatar_urls: AvatarUrls
+) -> list[DependentView]:
+    return [replace(view, avatar_url=await avatar_urls.of(key)) for view, key in rows]
 
 
 class DependentService:
@@ -127,7 +136,8 @@ class DependentService:
             await session.flush()
             for trainer_id in dict.fromkeys(trainer_ids):
                 await self._link_trainer(repo, user_id, profile.id, trainer_id)
-            return (await views(repo, [profile], self._avatar_urls))[0]
+            rows = await views(repo, [profile])
+        return (await signed(rows, self._avatar_urls))[0]
 
     async def list_dependents(
         self, user_id: UUID, *, cursor: str | None, limit: int
@@ -138,15 +148,15 @@ class DependentService:
             page = paginate(
                 await repo.dependents_page(user_id, after, limit), limit, lambda p: p.id
             )
-            return CursorPage(
-                await views(repo, page.items, self._avatar_urls), page.next_cursor, page.has_more
-            )
+            rows = await views(repo, page.items)
+        return CursorPage(await signed(rows, self._avatar_urls), page.next_cursor, page.has_more)
 
     async def get(self, user_id: UUID, profile_id: UUID) -> DependentView:
         async with self._db.transaction() as session:
             repo = PlayerRepository(session)
             profile = await self._owned(repo, user_id, profile_id)
-            return (await views(repo, [profile], self._avatar_urls))[0]
+            rows = await views(repo, [profile])
+        return (await signed(rows, self._avatar_urls))[0]
 
     async def update(
         self, user_id: UUID, profile_id: UUID, changes: dict[str, Any]
@@ -160,7 +170,8 @@ class DependentService:
             for name, value in changes.items():
                 setattr(profile, name, value)
             await session.flush()
-            return (await views(repo, [profile], self._avatar_urls))[0]
+            rows = await views(repo, [profile])
+        return (await signed(rows, self._avatar_urls))[0]
 
     async def add_trainer(
         self, user_id: UUID, profile_id: UUID, trainer_id: UUID

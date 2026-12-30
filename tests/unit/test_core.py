@@ -138,3 +138,25 @@ def test_age_counts_completed_years(born: date, age: int) -> None:
 def test_unsafe_storage_settings_are_refused(values: dict[str, str], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         Settings(jwt_secret=secrets.token_urlsafe(48), **values)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        *[
+            (name, value)
+            for name in ("upload_url_ttl_seconds", "download_url_ttl_seconds")
+            for value in (0, -5, 604_801)
+        ],
+        ("access_token_ttl_seconds", 0),
+        ("refresh_token_ttl_days", 0),
+    ],
+)
+def test_lifetimes_that_cannot_work_are_refused(name: str, value: int) -> None:
+    with pytest.raises(ValidationError, match=name):
+        Settings(jwt_secret=secrets.token_urlsafe(48), **{name: value})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("key", ["avatar_url", "upload_url"])
+def test_redact_masks_signed_urls(key: str) -> None:
+    assert redact(None, "info", {key: "value"}) == {key: "[redacted]"}

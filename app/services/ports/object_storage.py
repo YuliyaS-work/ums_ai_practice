@@ -10,13 +10,13 @@ class StoredObject:
 
 
 class ObjectStorage(Protocol):
-    """Raises `ExternalServiceError` when the storage fails. Signing is local."""
+    """Every method raises `ExternalServiceError` when the storage or its credentials fail."""
 
-    def presign_put(
+    async def presign_put(
         self, key: str, *, content_type: str, size_bytes: int, ttl_seconds: int
     ) -> str: ...
 
-    def presign_get(self, key: str, *, ttl_seconds: int) -> str: ...
+    async def presign_get(self, key: str, *, ttl_seconds: int) -> str: ...
 
     async def inspect(self, key: str) -> StoredObject | None: ...
 

@@ -1,7 +1,7 @@
 import asyncio
 import re
 
-from app.core.errors import AppError
+from app.core.errors import AppError, ExternalServiceError
 from app.services.ports.approvals import Purchase
 from app.services.ports.email_sender import Email, EmailDeliveryError
 from app.services.ports.object_storage import StoredObject
@@ -41,12 +41,20 @@ class FakeExecutor:
 class FakeStorage:
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, str]] = {}
+        self.signing_fails = False
 
-    def presign_put(self, key: str, *, content_type: str, size_bytes: int, ttl_seconds: int) -> str:
-        return f"https://storage.test/{key}?put"
+    async def presign_put(
+        self, key: str, *, content_type: str, size_bytes: int, ttl_seconds: int
+    ) -> str:
+        return self._signed(f"https://storage.test/{key}?put")
 
-    def presign_get(self, key: str, *, ttl_seconds: int) -> str:
-        return f"https://storage.test/{key}?get"
+    async def presign_get(self, key: str, *, ttl_seconds: int) -> str:
+        return self._signed(f"https://storage.test/{key}?get")
+
+    def _signed(self, url: str) -> str:
+        if self.signing_fails:
+            raise ExternalServiceError("STORAGE_UNAVAILABLE", "File storage is unavailable")
+        return url
 
     async def inspect(self, key: str) -> StoredObject | None:
         if key not in self.objects:

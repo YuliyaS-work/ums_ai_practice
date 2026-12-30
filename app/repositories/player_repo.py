@@ -121,11 +121,6 @@ class PlayerRepository:
             .execution_options(populate_existing=True)
         )
 
-    async def avatar_key_of_login(self, user_id: UUID) -> str | None:
-        return await self._s.scalar(
-            select(PlayerProfile.avatar_key).where(PlayerProfile.login_user_id == user_id)
-        )
-
     async def dependents_page(
         self, owner_id: UUID, after: UUID | None, limit: int
     ) -> list[PlayerProfile]:

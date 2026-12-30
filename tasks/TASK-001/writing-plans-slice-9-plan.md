@@ -1471,4 +1471,5 @@ Commit: `docs: slice 9 spec updates`
 ## For later slices
 
 - **Erasure (slice 12):** delete the `avatars/` objects of `profiles.avatar_key` and `player_profiles.avatar_key` through `delete_stored_object`, clear both columns, and clear coach `bio`, `credentials`, `certifications`.
-- A confirm that fails between the copy and the commit leaves an unreferenced `avatars/` object. It is rare and holds only the caller's or their child's image; erasure cannot find it. Decide in slice 12 whether a sweep is needed.
+- **Cleanup of `avatars/` (slice 12, decided after review):** add a periodic job that deletes `avatars/` objects no row refers to. A failed confirm queues its copy for deletion, but a crash, or a deletion that fails all 5 attempts, still leaves a file that erasure cannot find.
+- **Photo metadata:** kept as uploaded. Remove it before anyone except the owner and the parent can see avatars.

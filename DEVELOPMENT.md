@@ -44,9 +44,9 @@ with the buckets `ums` and `ums-test`.
 | `UMS_S3_ENDPOINT_URL` | `http://localhost:7070` | Empty for AWS itself. Must be `https` unless the host is local |
 | `UMS_S3_BUCKET` | `ums` | Bucket name |
 | `UMS_S3_REGION` | `us-east-1` | Region |
-| `UMS_S3_ACCESS_KEY`, `UMS_S3_SECRET_KEY` | unset | Set both or neither. Unset: the built-in local key for a local endpoint, otherwise the instance role |
-| `UMS_UPLOAD_URL_TTL_SECONDS` | `300` | Lifetime of an upload URL |
-| `UMS_DOWNLOAD_URL_TTL_SECONDS` | `900` | Lifetime of a download URL |
+| `UMS_S3_ACCESS_KEY`, `UMS_S3_SECRET_KEY` | unset | Set both or neither; empty counts as unset. Unset: the built-in local key for a local endpoint, otherwise the instance role. Without any credentials the application does not start |
+| `UMS_UPLOAD_URL_TTL_SECONDS` | `300` | Lifetime of an upload URL, 1 to 604800 |
+| `UMS_DOWNLOAD_URL_TTL_SECONDS` | `900` | Lifetime of a download URL, 1 to 604800 |
 | `UMS_UPLOAD_LIMIT` | `20/hour` | Upload tickets per user |
 
 A deployment must configure on the bucket:

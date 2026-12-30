@@ -292,7 +292,7 @@ PostgreSQL 16 nor Python 3.12 provides a generator, so Phase 0 adds `uuid-utils`
 |:---|:---|
 | ARQ | Keep, as Conventions specify, but behind a `JobQueue` Protocol. ARQ is in **maintenance-only mode** and pins `redis<6`. The outbox and Protocol limit a later swap to `worker.py` and one adapter |
 | Stripe SDK | `StripeClient` with its async HTTP client, which rejects accidental synchronous calls |
-| boto3 | Presigning is local and safe on the event loop; any S3 network call goes to a thread |
+| boto3 | Any S3 call goes to a thread, presigning too: it can renew role credentials over the network. The application does not start without credentials |
 | `import-linter` | New dev dependency for section 2 rules |
 
 #### 12. Phase 0 scope
@@ -458,7 +458,11 @@ Each library is imported only by its wrapper, enforced by `import-linter`.
 - [x] **Logos** accept PNG and WebP only, so no SVG sanitiser is needed.
 - [x] **Uploads:** the client writes to a signed URL under `uploads/`. Confirm copies the object to a
       new `avatars/` key and checks the copy, so the signed URL cannot change what was checked, and the
-      file's first bytes must match its content type. The local S3 server is versitygw.
+      file's first bytes must match its content type. The local S3 server is versitygw. A confirm that
+      fails after the copy queues the copy's deletion. A periodic job must also delete `avatars/`
+      objects that no row refers to (crashes, long storage outages): slice 12 at the latest.
+- [x] **Photo metadata:** kept as uploaded. It must be removed before anyone except the owner and the
+      parent can see avatars.
 - [x] **Personal data consent:** legal asked for consent to storing personal data, given once at
       self-registration (players, parents, coaches) and not withdrawable. Only its time is stored, in
       `users.personal_data_consent_at`; there are no text versions. Trainers are not asked. Accounts

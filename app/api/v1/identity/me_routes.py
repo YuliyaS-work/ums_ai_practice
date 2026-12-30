@@ -63,13 +63,13 @@ async def update_me(
     "/avatar",
     response_model=UploadTicket,
     summary="Start an avatar upload",
-    responses=error_responses(401, 403, 422, 429),
+    responses=error_responses(401, 403, 422, 429, 502),
 )
 async def start_avatar_upload(
     payload: AvatarUploadRequest, container: ContainerDep, principal: AvatarOwner
 ) -> UploadTicket:
     await container.limiter.check(container.settings.upload_limit, "upload", str(principal.user_id))
-    ticket = container.avatars.ticket(principal.user_id, **payload.model_dump())
+    ticket = await container.avatars.ticket(principal.user_id, **payload.model_dump())
     return UploadTicket.model_validate(ticket)
 
 

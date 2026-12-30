@@ -25,6 +25,7 @@ from app.core.enums import (
     UserStatus,
 )
 from app.core.timezones import require_timezone
+from app.services.avatar_service import MAX_AVATAR_BYTES
 from app.services.registration_service import Registration
 
 
@@ -165,7 +166,7 @@ class UpdateMeRequest(RequestModel):
 
 class AvatarUploadRequest(RequestModel):
     content_type: Literal["image/jpeg", "image/png", "image/webp"]
-    size_bytes: int = Field(gt=0, le=5 * 1024 * 1024)
+    size_bytes: int = Field(gt=0, le=MAX_AVATAR_BYTES)
 
 
 class UploadTicket(ResponseModel):

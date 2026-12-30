@@ -93,9 +93,10 @@ def _smtp_sender(settings: Settings) -> EmailSender:
 
 
 def build_storage(settings: Settings) -> ObjectStorage:
-    access = settings.s3_access_key
+    # Empty means unset: deployment tools often pass unset variables as empty strings.
+    access = settings.s3_access_key or None
     secret = settings.s3_secret_key.get_secret_value() if settings.s3_secret_key else None
-    if access is None and settings.local_storage:
+    if not access and settings.local_storage:
         access = secret = LOCAL_S3_KEY
     return S3Storage(
         settings.s3_bucket,

@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -28,7 +28,7 @@ class ProfileView:
     phone: str | None
     school: str | None
     timezone: str
-    avatar_url: str | None
+    avatar_url: str | None = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -71,12 +71,11 @@ class UserService:
             profile = await repo.get_profile(user_id)
             if principal is None or user is None or profile is None:
                 raise NotFoundError()
-            # A child's avatar is on the player profile, where the parent sets it.
-            avatar_key = (
-                await PlayerRepository(session).avatar_key_of_login(user_id)
-                if principal.is_child
-                else profile.avatar_key
-            )
+            avatar_key, school = profile.avatar_key, profile.school
+            if principal.is_child:
+                # Both live on the player profile, which the parent edits too.
+                player = await PlayerRepository(session).parent_of_login(user_id)
+                avatar_key, school = (player.avatar_key, player.school) if player else (None, None)
         return MeView(
             id=user.id,
             role=user.role,
@@ -93,9 +92,9 @@ class UserService:
                 first_name=profile.first_name,
                 last_name=profile.last_name,
                 phone=profile.phone,
-                school=profile.school,
+                school=school,
                 timezone=profile.timezone,
-                avatar_url=self._avatar_urls.of(avatar_key),
+                avatar_url=await self._avatar_urls.of(avatar_key),
             ),
         )
 
@@ -114,14 +113,14 @@ class UserService:
             profile = await repo.get_profile(user_id)
             if profile is None:
                 raise NotFoundError()
+            player = await PlayerRepository(session).parent_of_login(user_id) if is_child else None
             for name, value in changes.items():
-                setattr(profile, name, value)
+                setattr(player if player and name == "school" else profile, name, value)
             if changes.keys() & {"first_name", "last_name"}:
-                for player in await PlayerRepository(session).owned(user_id):
-                    if not player.is_dependent:
-                        player.display_name = f"{profile.first_name} {profile.last_name}"
-            await repo.flush()
-            return await self.get_me(user_id)
+                for owned in await PlayerRepository(session).owned(user_id):
+                    if not owned.is_dependent:
+                        owned.display_name = f"{profile.first_name} {profile.last_name}"
+        return await self.get_me(user_id)
 
     async def provision_trainer(
         self,
