@@ -40,6 +40,10 @@ class Passwords:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._hash_pool, self._argon.hash, password)
 
+    async def unusable_hash(self) -> str:
+        """For an account that must set a password before it can sign in."""
+        return await self.hash(secrets.token_urlsafe(32))
+
     async def verify(self, password_hash: str | None, password: str) -> bool:
         """A missing hash still costs one verification, so unknown accounts take as long."""
         loop = asyncio.get_running_loop()

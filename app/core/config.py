@@ -1,7 +1,10 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 class Settings(BaseSettings):
@@ -24,7 +27,39 @@ class Settings(BaseSettings):
 
     login_limit_per_ip: str = "10/minute"
     login_limit_per_identifier: str = "5/minute"
+    reset_limit_per_ip: str = "10/minute"
+    reset_limit_per_identifier: str = "5/hour"
+    token_use_limit_per_ip: str = "10/minute"  # noqa: S105
+    password_change_limit: str = "5/minute"  # noqa: S105
+    verification_resend_limit: str = "5/hour"
     default_limit: str = "300/minute"
+
+    # Where emailed links point. The client application serves those pages.
+    app_base_url: str = "http://localhost:3000"
+    email_from: str = "no-reply@ums.localhost"
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_starttls: bool = False
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def safe_email_links(self) -> "Settings":
+        """Emails carry one-time links, which must work and must not cross a network in clear
+        text, neither in the message nor when the page is opened."""
+        remote_smtp = self.smtp_host not in LOCAL_HOSTS
+        if remote_smtp and not self.smtp_starttls:
+            raise ValueError("UMS_SMTP_STARTTLS must be true for a remote SMTP server")
+        base = urlsplit(self.app_base_url)
+        local_base = base.hostname in LOCAL_HOSTS
+        schemes = ("http", "https") if local_base else ("https",)
+        if not base.hostname or base.scheme not in schemes:
+            raise ValueError("UMS_APP_BASE_URL must be an https URL unless its host is local")
+        if remote_smtp and local_base:
+            raise ValueError("UMS_APP_BASE_URL must not be local with a remote SMTP server")
+        if bool(self.smtp_username) != bool(self.smtp_password):
+            raise ValueError("Set UMS_SMTP_USERNAME and UMS_SMTP_PASSWORD together, or neither")
+        return self
 
 
 @lru_cache

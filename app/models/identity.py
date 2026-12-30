@@ -46,6 +46,7 @@ class User(Timestamps, Base):
     is_email_verified: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     must_change_password: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

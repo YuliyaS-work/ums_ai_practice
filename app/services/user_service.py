@@ -3,14 +3,15 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
-from app.core.enums import Role, UserStatus
+from app.core.enums import OneTimeTokenKind, Role, UserStatus
 from app.core.errors import ConflictError, NotFoundError
 from app.core.ids import new_id
 from app.core.security import Passwords
 from app.db.unit_of_work import Database
 from app.models.admin import AuditAction
-from app.models.identity import Profile, User
+from app.models.identity import Profile, TrainerProfile, User
 from app.repositories.identity_repo import IdentityRepository
+from app.services.account_mail import queue_mail
 from app.services.audit_service import AuditService
 
 
@@ -38,6 +39,19 @@ class MeView:
     player_profile_id: UUID | None
     impersonated_by: UUID | None
     profile: ProfileView
+
+
+@dataclass(frozen=True)
+class TrainerView:
+    id: UUID
+    email: str
+    business_name: str
+    slug: str
+    status: UserStatus
+
+
+def _violated_constraint(err: IntegrityError) -> str | None:
+    return getattr(getattr(err.orig, "__cause__", None), "constraint_name", None)
 
 
 class UserService:
@@ -73,6 +87,61 @@ class UserService:
                 avatar_url=None,  # object storage arrives with the uploads slice
             ),
         )
+
+    async def provision_trainer(
+        self,
+        admin_id: UUID,
+        *,
+        email: str,
+        first_name: str,
+        last_name: str,
+        phone: str | None,
+        business_name: str,
+        slug: str,
+    ) -> TrainerView:
+        """The account, both profiles, the audit row, and the invite commit together."""
+        # Outside the transaction: hashing must not hold a database connection.
+        password_hash = await self._passwords.unusable_hash()
+        user_id = new_id()
+        async with self._db.transaction() as session:
+            repo = IdentityRepository(session)
+            repo.add(
+                User(
+                    id=user_id,
+                    email=email,
+                    password_hash=password_hash,
+                    role=Role.TRAINER,
+                    status=UserStatus.PENDING,
+                    must_change_password=True,
+                )
+            )
+            # The unique constraints decide, so two parallel requests cannot both succeed.
+            try:
+                await repo.flush()
+                repo.add(
+                    Profile(
+                        user_id=user_id, first_name=first_name, last_name=last_name, phone=phone
+                    )
+                )
+                repo.add(TrainerProfile(user_id=user_id, business_name=business_name, slug=slug))
+                await repo.flush()
+            except IntegrityError as err:
+                constraint = _violated_constraint(err)
+                if constraint == "uq_users_email":
+                    raise ConflictError("EMAIL_TAKEN", "Email is already registered") from err
+                if constraint == "uq_trainer_profiles_slug":
+                    raise ConflictError("SLUG_TAKEN", "Slug is already in use") from err
+                raise
+            await self._audit.record(
+                action=AuditAction.TRAINER_CREATED,
+                actor_user_id=admin_id,
+                subject_type="user",
+                subject_id=user_id,
+                trainer_id=user_id,
+                details={"role": Role.TRAINER.value},
+            )
+            await queue_mail(session, OneTimeTokenKind.TRAINER_SETUP, user_id)
+        return TrainerView(user_id, email, business_name, slug, UserStatus.PENDING)
 
     async def create_super_admin(
         self, *, email: str, password: str, first_name: str, last_name: str

@@ -8,18 +8,31 @@
 ## Start
 
 ```bash
-docker compose up -d --wait        # PostgreSQL on 5433, Redis on 6380
+docker compose up -d --wait        # PostgreSQL on 5433, Redis on 6380, Mailpit on 1025
 uv sync
 export UMS_JWT_SECRET="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 uv run alembic upgrade head
 uv run python -m app.cli create-super-admin --email you@example.com --first-name A --last-name B
 uv run uvicorn --factory app.main:create_app --reload --no-access-log
 uv run arq app.worker.CriticalWorker   # outbox relay
-uv run arq app.worker.DefaultWorker    # maintenance crons
+uv run arq app.worker.DefaultWorker    # emails and maintenance crons
 ```
 
 PowerShell: set variables with `$env:UMS_JWT_SECRET = "..."`.
 On a Windows console that is not UTF-8, `lint-imports` needs `PYTHONUTF8=1`.
+
+## Email
+
+Both workers must run for an email to arrive: one relays the outbox, the other sends. Locally,
+Mailpit catches everything; read it at <http://localhost:8025>.
+
+| Setting | Default | Meaning |
+|:---|:---|:---|
+| `UMS_APP_BASE_URL` | `http://localhost:3000` | Client application that serves `/set-password`, `/reset-password`, `/verify-email`. Must be `https` unless the host is local, and must not be local with a remote SMTP server |
+| `UMS_EMAIL_FROM` | `no-reply@ums.localhost` | Sender address |
+| `UMS_SMTP_HOST`, `UMS_SMTP_PORT` | `localhost`, `1025` | SMTP server |
+| `UMS_SMTP_STARTTLS` | `false` | Must be `true` for any host that is not local |
+| `UMS_SMTP_USERNAME`, `UMS_SMTP_PASSWORD` | unset | Credentials, if the server needs them. Set both or neither |
 
 ## Checks
 

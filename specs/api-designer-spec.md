@@ -604,14 +604,15 @@ another user, is also `204` and changes nothing.
 ### [TASK-001] POST /auth/password-reset/request (2026-12-29)
 
 Public. `PasswordResetRequest` → `202` with no body, whether or not the account exists. A username
-sends nothing. Limit: 5/hour per identifier. Errors: `503 SERVICE_UNAVAILABLE`.
+sends nothing. Limit: 5/hour per identifier and 10/min per IP. Errors: `503 SERVICE_UNAVAILABLE`.
 
 ### [TASK-001] POST /auth/password-reset/confirm (2026-12-29)
 
 Public. `PasswordResetConfirm` → `204`. Revokes all sessions.
 **(proposed)** Also accepts the trainer setup token: it activates a `pending` trainer, clears
 `must_change_password`, and marks the email verified. A trainer whose invite expired uses reset.
-Errors: `422 INVALID_TOKEN`, `422 WEAK_PASSWORD`.
+Limit: 10/min per IP, shared with `verify-email`. Errors: `422 INVALID_TOKEN`, `422 WEAK_PASSWORD`,
+`503 SERVICE_UNAVAILABLE`.
 
 ### [TASK-001] POST /auth/password-change (2026-12-29)
 
@@ -622,7 +623,9 @@ revoked. Limit: 5/min per user. Errors: `422 INVALID_CURRENT_PASSWORD`, `422 WEA
 ### [TASK-001] POST /auth/verify-email (2026-12-29)
 
 Public. `VerifyEmailRequest` → `204`. **(proposed)** Accepts both verification and email-change tokens;
-an email-change token also applies the new address. Errors: `422 INVALID_TOKEN`, `409 EMAIL_TAKEN`.
+an email-change token also applies the new address. Errors: `422 INVALID_TOKEN`, `409 EMAIL_TAKEN`,
+`503 SERVICE_UNAVAILABLE`. Limit: 10/min per IP, shared with `password-reset/confirm`. Email-change
+tokens and `409 EMAIL_TAKEN` arrive with `POST /me/email-change`.
 
 ### [TASK-001] POST /auth/verify-email/resend (2026-12-29)
 
