@@ -80,3 +80,24 @@ async def test_duplicates_need_consent_even_in_parallel(
         f"{PLAYERS}?allow_duplicate=true", json=kid(display_name="mia lee"), headers=auth
     )
     assert again.status_code == 201
+
+
+async def test_birth_date_edit_is_checked_and_the_list_pages(
+    client: httpx.AsyncClient, container: Container
+) -> None:
+    _, _, auth = await parent(client, container)
+    made = [
+        (await client.post(PLAYERS, json=kid(display_name=name), headers=auth)).json()["id"]
+        for name in ("Mia", "Noa")
+    ]
+
+    too_old = await client.patch(
+        f"{PLAYERS}/{made[0]}", json={"birth_date": "1990-01-01"}, headers=auth
+    )
+    first = (await client.get(f"{PLAYERS}?limit=1", headers=auth)).json()
+    cursor = first["next_cursor"]
+    second = (await client.get(f"{PLAYERS}?limit=1&cursor={cursor}", headers=auth)).json()
+
+    assert too_old.json()["error"]["code"] == "INVALID_AGE"
+    assert [p["id"] for p in first["items"] + second["items"]] == made
+    assert second["has_more"] is False

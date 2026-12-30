@@ -263,3 +263,19 @@ class DependentResponse(ResponseModel):
     token_spend_requires_approval: bool
     login: ChildLoginOut | None
     trainers: list[TrainerLinkOut]
+
+
+class AddTrainerRequest(RequestModel):
+    trainer_id: UUID
+
+
+class ProfileRefOut(ResponseModel):
+    id: UUID
+    display_name: str
+
+
+class TrainerContextOut(ResponseModel):
+    trainer_id: UUID
+    business_name: str
+    logo_url: str | None
+    player_profiles: list[ProfileRefOut]

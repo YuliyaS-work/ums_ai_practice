@@ -2,7 +2,7 @@ from collections.abc import Collection
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -130,3 +130,53 @@ class PlayerRepository:
             .execution_options(populate_existing=True)  # an upsert may have changed a row
         )
         return [(link, name) for link, name in rows.all()]
+
+    async def link_of(self, trainer_id: UUID, profile_id: UUID) -> TrainerPlayerLink | None:
+        return await self._s.scalar(
+            select(TrainerPlayerLink).where(
+                TrainerPlayerLink.trainer_id == trainer_id,
+                TrainerPlayerLink.player_profile_id == profile_id,
+            )
+        )
+
+    async def context_rows(
+        self, user_id: UUID, *, is_child: bool, after: UUID | None, limit: int
+    ) -> list[tuple[UUID, str]]:
+        """One row per trainer: id and business name."""
+        query = (
+            select(TrainerProfile.user_id, TrainerProfile.business_name)
+            .join(User, User.id == TrainerProfile.user_id)
+            .join(TrainerPlayerLink, TrainerPlayerLink.trainer_id == TrainerProfile.user_id)
+            .join(PlayerProfile, PlayerProfile.id == TrainerPlayerLink.player_profile_id)
+            .where(*self._context_filter(user_id, is_child=is_child))
+            .distinct()
+        )
+        if after is not None:
+            query = query.where(TrainerProfile.user_id > after)
+        rows = await self._s.execute(query.order_by(TrainerProfile.user_id).limit(limit + 1))
+        return [(trainer_id, name) for trainer_id, name in rows.all()]
+
+    async def context_profiles(
+        self, user_id: UUID, trainer_ids: Collection[UUID], *, is_child: bool
+    ) -> list[tuple[UUID, UUID, str]]:
+        """Trainer id, profile id, and display name of each linked profile."""
+        rows = await self._s.execute(
+            select(TrainerPlayerLink.trainer_id, PlayerProfile.id, PlayerProfile.display_name)
+            .join(PlayerProfile, PlayerProfile.id == TrainerPlayerLink.player_profile_id)
+            .join(User, User.id == TrainerPlayerLink.trainer_id)
+            .where(
+                *self._context_filter(user_id, is_child=is_child),
+                TrainerPlayerLink.trainer_id.in_(trainer_ids),
+            )
+            .order_by(PlayerProfile.id)
+        )
+        return [(t, p, name) for t, p, name in rows.all()]
+
+    def _context_filter(self, user_id: UUID, *, is_child: bool) -> list[ColumnElement[bool]]:
+        mine = PlayerProfile.login_user_id if is_child else PlayerProfile.owner_user_id
+        return [
+            mine == user_id,
+            PlayerProfile.deleted_at.is_(None),
+            TrainerPlayerLink.status == LinkStatus.ACTIVE,
+            User.status == UserStatus.ACTIVE,
+        ]

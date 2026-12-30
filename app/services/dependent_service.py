@@ -1,6 +1,7 @@
-"""A parent's dependent player profiles and the trainers they train with."""
+"""A parent's dependent player profiles, and which trainers a family trains with."""
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -8,7 +9,7 @@ from uuid import UUID
 
 from app.core.age import ADULT_AGE, age_on
 from app.core.clock import Clock
-from app.core.enums import Gender, LinkSource, LinkStatus
+from app.core.enums import Gender, LinkSource, LinkStatus, UserStatus
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.core.ids import new_id
 from app.core.pagination import CursorPage, decode_cursor, paginate
@@ -16,6 +17,7 @@ from app.db.unit_of_work import Database
 from app.models.identity import PlayerProfile, TrainerPlayerLink
 from app.repositories.identity_repo import IdentityRepository
 from app.repositories.player_repo import PlayerRepository
+from app.services.ports.commitments import CommitmentChecker
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,20 @@ class DependentView:
     token_spend_requires_approval: bool
     trainers: list[TrainerLinkView]
     login: None = None  # slice 7 creates child logins
+
+
+@dataclass(frozen=True)
+class ProfileRef:
+    id: UUID
+    display_name: str
+
+
+@dataclass(frozen=True)
+class TrainerContext:
+    trainer_id: UUID
+    business_name: str
+    player_profiles: list[ProfileRef]
+    logo_url: str | None = None  # object storage arrives with the uploads slice
 
 
 def link_view(link: TrainerPlayerLink, business_name: str) -> TrainerLinkView:
@@ -68,8 +84,14 @@ async def views(repo: PlayerRepository, profiles: list[PlayerProfile]) -> list[D
 
 
 class DependentService:
-    def __init__(self, db: Database, clock: Clock) -> None:
+    def __init__(
+        self,
+        db: Database,
+        clock: Clock,
+        commitment_checkers: Sequence[CommitmentChecker] = (),
+    ) -> None:
         self._db, self._clock = db, clock
+        self._checkers = commitment_checkers
 
     async def create(
         self,
@@ -123,6 +145,87 @@ class DependentService:
                 setattr(profile, name, value)
             await session.flush()
             return (await views(repo, [profile]))[0]
+
+    async def add_trainer(
+        self, user_id: UUID, profile_id: UUID, trainer_id: UUID
+    ) -> tuple[TrainerLinkView, bool]:
+        """The flag says whether a link was created or reactivated."""
+        async with self._db.transaction() as session:
+            repo = PlayerRepository(session)
+            await IdentityRepository(session).lock_user(user_id)
+            await self._owned(repo, user_id, profile_id)
+            created = await self._link_trainer(repo, user_id, profile_id, trainer_id)
+            view = next(
+                link_view(link, name)
+                for link, name in await repo.links_of([profile_id])
+                if link.trainer_id == trainer_id
+            )
+            return view, created
+
+    async def remove_trainer(self, user_id: UUID, profile_id: UUID, trainer_id: UUID) -> None:
+        async with self._db.transaction() as session:
+            repo = PlayerRepository(session)
+            await IdentityRepository(session).lock_user(user_id)
+            await self._owned(repo, user_id, profile_id)
+            link = await repo.link_of(trainer_id, profile_id)
+            if link is None:
+                raise NotFoundError()
+            if link.status is LinkStatus.ACTIVE:
+                await self._check_commitments([link])
+                link.status = LinkStatus.INACTIVE
+
+    async def remove(self, user_id: UUID, profile_id: UUID) -> None:
+        """Hides the profile and ends its links and login. Not GDPR erasure."""
+        async with self._db.transaction() as session:
+            repo = PlayerRepository(session)
+            identity = IdentityRepository(session)
+            await identity.lock_user(user_id)
+            profile = await self._owned(repo, user_id, profile_id)
+            active = [
+                link
+                for link, _ in await repo.links_of([profile_id])
+                if link.status is LinkStatus.ACTIVE
+            ]
+            await self._check_commitments(active)
+            for link in active:
+                link.status = LinkStatus.INACTIVE
+            profile.deleted_at = self._clock.now()
+            if profile.login_user_id is not None:
+                login = await identity.lock_user(profile.login_user_id)
+                if login is not None:
+                    login.status = UserStatus.INACTIVE
+                    await identity.flush()
+                    await identity.revoke_user_sessions(login.id, self._clock.now())
+
+    async def contexts(
+        self, user_id: UUID, *, is_child: bool, cursor: str | None, limit: int
+    ) -> CursorPage[TrainerContext]:
+        after = decode_cursor(cursor) if cursor else None
+        async with self._db.transaction() as session:
+            repo = PlayerRepository(session)
+            rows = await repo.context_rows(user_id, is_child=is_child, after=after, limit=limit)
+            page = paginate(rows, limit, lambda row: row[0])
+            members: dict[UUID, list[ProfileRef]] = defaultdict(list)
+            for trainer_id, profile_id, name in await repo.context_profiles(
+                user_id, [t for t, _ in page.items], is_child=is_child
+            ):
+                members[trainer_id].append(ProfileRef(profile_id, name))
+        items = [TrainerContext(t, name, members[t]) for t, name in page.items]
+        return CursorPage(items, page.next_cursor, page.has_more)
+
+    async def _check_commitments(self, links: list[TrainerPlayerLink]) -> None:
+        blocking = [
+            str(rsvp_id)
+            for link in links
+            for checker in self._checkers
+            for rsvp_id in await checker.blocking_rsvp_ids(link.trainer_id, link.player_profile_id)
+        ]
+        if blocking:
+            raise ConflictError(
+                "ACTIVE_COMMITMENTS",
+                "Cancel upcoming bookings first",
+                details={"rsvp_ids": blocking},
+            )
 
     def _check_age(self, birth_date: date) -> None:
         if not 1 <= age_on(birth_date, self._clock.now().date()) <= ADULT_AGE:
