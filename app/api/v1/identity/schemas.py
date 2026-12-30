@@ -24,6 +24,7 @@ from app.core.enums import (
     ShareLinkKind,
     UserStatus,
 )
+from app.core.timezones import require_timezone
 from app.services.registration_service import Registration
 
 
@@ -138,6 +139,24 @@ class MeResponse(ResponseModel):
     player_profile_id: UUID | None
     impersonated_by: UUID | None
     profile: ProfileOut
+
+
+Timezone = Annotated[str, AfterValidator(require_timezone)]
+
+
+class UpdateMeRequest(RequestModel):
+    first_name: Name | None = None
+    last_name: Name | None = None
+    phone: Phone | None = None
+    school: str | None = Field(default=None, max_length=200)
+    timezone: Timezone | None = None
+
+    @field_validator("first_name", "last_name", "timezone")
+    @classmethod
+    def not_null(cls, value: object) -> object:  # runs only for supplied fields
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
 
 
 class AuthResponse(ResponseModel):

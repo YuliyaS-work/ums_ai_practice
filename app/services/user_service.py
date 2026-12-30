@@ -1,10 +1,11 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
 from app.core.enums import OneTimeTokenKind, Role, UserStatus
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, NotFoundError, PermissionDeniedError
 from app.core.ids import new_id
 from app.core.security import Passwords
 from app.db.errors import violated_constraint
@@ -12,8 +13,11 @@ from app.db.unit_of_work import Database
 from app.models.admin import AuditAction
 from app.models.identity import Profile, TrainerProfile, User
 from app.repositories.identity_repo import IdentityRepository
+from app.repositories.player_repo import PlayerRepository
 from app.services.account_mail import queue_mail
 from app.services.audit_service import AuditService
+
+CHILD_EDITABLE = frozenset({"school", "timezone"})
 
 
 @dataclass(frozen=True)
@@ -84,6 +88,30 @@ class UserService:
                 avatar_url=None,  # object storage arrives with the uploads slice
             ),
         )
+
+    async def update_me(
+        self, user_id: UUID, changes: Mapping[str, str | None], *, is_child: bool
+    ) -> MeView:
+        """`changes` holds the supplied fields only."""
+        blocked = sorted(changes.keys() - CHILD_EDITABLE) if is_child else []
+        if blocked:
+            raise PermissionDeniedError(
+                "FIELD_NOT_ALLOWED", "Ask your parent to change this", details={"fields": blocked}
+            )
+        async with self._db.transaction() as session:
+            repo = IdentityRepository(session)
+            await repo.lock_user(user_id)
+            profile = await repo.get_profile(user_id)
+            if profile is None:
+                raise NotFoundError()
+            for name, value in changes.items():
+                setattr(profile, name, value)
+            if changes.keys() & {"first_name", "last_name"}:
+                for player in await PlayerRepository(session).owned(user_id):
+                    if not player.is_dependent:
+                        player.display_name = f"{profile.first_name} {profile.last_name}"
+            await repo.flush()
+            return await self.get_me(user_id)
 
     async def provision_trainer(
         self,

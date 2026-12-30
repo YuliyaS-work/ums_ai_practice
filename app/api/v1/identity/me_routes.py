@@ -9,6 +9,7 @@ from app.api.v1.identity.schemas import (
     Page,
     PageParams,
     TrainerContextOut,
+    UpdateMeRequest,
 )
 from app.repositories.identity_repo import Principal
 
@@ -26,6 +27,25 @@ async def get_me(
     principal: Annotated[Principal, Depends(require(*ANYONE, allow_password_change=True))],
 ) -> MeResponse:
     return MeResponse.model_validate(await container.users.get_me(principal.user_id))
+
+
+@router.patch(
+    "",
+    response_model=MeResponse,
+    summary="Edit own profile",
+    responses=error_responses(401, 403, 422, 429),
+)
+async def update_me(
+    payload: UpdateMeRequest,
+    container: ContainerDep,
+    principal: Annotated[Principal, Depends(require(*ANYONE))],
+) -> MeResponse:
+    view = await container.users.update_me(
+        principal.user_id,
+        payload.model_dump(exclude_unset=True),
+        is_child=principal.is_child,
+    )
+    return MeResponse.model_validate(view)
 
 
 @router.get(
